@@ -1,0 +1,9 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "game_master",
+    srcs = ["Master.cpp"],
+    hdrs = ["Master.hpp"],
+    deps = ["//common"],
+    visibility = ["//visibility:public"],
+)

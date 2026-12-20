@@ -1,0 +1,9 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "figures",
+    srcs = glob(["*.cpp"]),
+    hdrs = glob(["*.hpp"]),
+    deps = ["//common"],
+    visibility = ["//visibility:public"],
+)

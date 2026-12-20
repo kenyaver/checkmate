@@ -3,4 +3,9 @@ load("@rules_cc//cc:defs.bzl", "cc_binary")
 cc_binary(
     name = "checkmates",
     srcs = ["main.cpp"],
+    deps = [
+        "//common",
+        "//figures",
+        "//game_master",
+    ],
 )

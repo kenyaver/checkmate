@@ -1,15 +1,8 @@
 #pragma once
 
-#include <map>
-#include <stdint.h>
 #include <vector>
 
-enum Color {
-    WHITE,
-    BlACk
-};
-
-using Position = std::map<uint8_t, uint8_t>;
+#include "common/common.hpp"
 
 class FigureImpl {
 protected:
