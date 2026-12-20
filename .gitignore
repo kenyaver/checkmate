@@ -1,1 +1,5 @@
 .clangd
+MODULE.bazel.lock
+bazel-bin
+bazel-out
+bazel-testlogs
