@@ -1,1 +1,0 @@
-#include "Elephant.hpp"

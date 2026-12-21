@@ -1,0 +1,17 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "core",
+    srcs = [
+        "src/bitboard.cpp",
+        "src/position.cpp",
+    ],
+    hdrs = [
+        "include/bitboard.hpp",
+        "include/movegen.hpp",
+        "include/position.hpp",
+        "include/types.hpp",
+    ],
+    includes = ["include"],
+    visibility = ["//visibility:public"],
+)

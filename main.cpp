@@ -1,5 +1,9 @@
+#include "position.hpp"
+
 #include <iostream>
 
 int main() {
-    std::cout << "checkmates" << std::endl;
+    checkmate::Position pos;
+    std::cout << pos.to_string();
+    return 0;
 }
