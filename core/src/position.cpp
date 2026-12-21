@@ -122,4 +122,72 @@ namespace checkmate {
         return out.str();
     }
 
+    void Position::make_move(Move m) {
+        const Color us = side_to_move_;
+        const Color them = ~us;
+        const PieceType moving_piece = piece_on(m.from);
+        const PieceType captured_piece = piece_on(m.to);
+
+        if (moving_piece == PieceType::Pawn || captured_piece != PieceType::None) {
+            halfmove_clock_ = 0;
+        } else {
+            ++halfmove_clock_;
+        }
+
+        if (m.is_en_passant) {
+            // При взятии на проходе сбитая пешка стоит на одну горизонталь позади клетки назначения
+            const Square cap_sq = static_cast<Square>(us == Color::White ? m.to - 8 : m.to + 8);
+            remove_piece(them, PieceType::Pawn, cap_sq);
+        } else if (captured_piece != PieceType::None) {
+            remove_piece(them, captured_piece, m.to);
+        }
+
+        remove_piece(us, moving_piece, m.from);
+        if (m.promotion != PieceType::None) {
+            put_piece(us, m.promotion, m.to);
+        } else {
+            put_piece(us, moving_piece, m.to);
+        }
+
+        if (m.is_castling) {
+            switch (m.to) {
+                case G1: remove_piece(Color::White, PieceType::Rook, H1); put_piece(Color::White, PieceType::Rook, F1); break;
+                case C1: remove_piece(Color::White, PieceType::Rook, A1); put_piece(Color::White, PieceType::Rook, D1); break;
+                case G8: remove_piece(Color::Black, PieceType::Rook, H8); put_piece(Color::Black, PieceType::Rook, F8); break;
+                case C8: remove_piece(Color::Black, PieceType::Rook, A8); put_piece(Color::Black, PieceType::Rook, D8); break;
+                default: break;
+            }
+        }
+
+        ep_square_ = NoSquare;
+        if (moving_piece == PieceType::Pawn) {
+            const int diff = static_cast<int>(m.to) - static_cast<int>(m.from);
+            if (diff == 16) {
+                ep_square_ = static_cast<Square>(m.from + 8);
+            } else if (diff == -16) {
+                ep_square_ = static_cast<Square>(m.from - 8);
+            }
+        }
+
+        auto revoke_castling_for_square = [&](Square sq) {
+            switch (sq) {
+                case E1: castling_ &= ~(WhiteOO | WhiteOOO); break;
+                case H1: castling_ &= ~WhiteOO; break;
+                case A1: castling_ &= ~WhiteOOO; break;
+                case E8: castling_ &= ~(BlackOO | BlackOOO); break;
+                case H8: castling_ &= ~BlackOO; break;
+                case A8: castling_ &= ~BlackOOO; break;
+                default: break;
+            }
+        };
+        revoke_castling_for_square(m.from);
+        revoke_castling_for_square(m.to);
+
+        if (us == Color::Black) {
+            ++fullmove_number_;
+        }
+        side_to_move_ = them;
+    }
+    
+
 } // namespace checkmate
