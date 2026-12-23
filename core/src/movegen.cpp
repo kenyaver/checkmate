@@ -1,5 +1,4 @@
 #include "movegen.hpp"
-#include <array>
 
 namespace checkmate {
 
@@ -315,6 +314,65 @@ GameStatus get_game_status(const Position& pos) {
     }
 
     return GameStatus::InProgress;
+}
+
+std::string move_to_uci(Move m) {
+    if (m.from == NoSquare || m.to == NoSquare) {
+        return "0000";
+    }
+    std::string res;
+    res.reserve(5);
+    res.push_back(static_cast<char>('a' + (m.from % 8)));
+    res.push_back(static_cast<char>('1' + (m.from / 8)));
+    res.push_back(static_cast<char>('a' + (m.to % 8)));
+    res.push_back(static_cast<char>('1' + (m.to / 8)));
+
+    switch (m.promotion) {
+        case PieceType::Queen:  res.push_back('q'); break;
+        case PieceType::Rook:   res.push_back('r'); break;
+        case PieceType::Bishop: res.push_back('b'); break;
+        case PieceType::Knight: res.push_back('n'); break;
+        default: break;
+    }
+    return res;
+}
+
+std::optional<Move> uci_to_move(const Position& pos, std::string_view uci_str) {
+    if (uci_str.size() < 4) {
+        return std::nullopt;
+    }
+
+    const int from_file = uci_str[0] - 'a';
+    const int from_rank = uci_str[1] - '1';
+    const int to_file   = uci_str[2] - 'a';
+    const int to_rank   = uci_str[3] - '1';
+
+    if (from_file < 0 || from_file > 7 || from_rank < 0 || from_rank > 7 ||
+        to_file < 0   || to_file > 7   || to_rank < 0   || to_rank > 7) {
+        return std::nullopt;
+    }
+
+    const Square from = static_cast<Square>(from_rank * 8 + from_file);
+    const Square to   = static_cast<Square>(to_rank * 8 + to_file);
+
+    PieceType promo = PieceType::None;
+    if (uci_str.size() >= 5) {
+        switch (uci_str[4]) {
+            case 'q': promo = PieceType::Queen;  break;
+            case 'r': promo = PieceType::Rook;   break;
+            case 'b': promo = PieceType::Bishop; break;
+            case 'n': promo = PieceType::Knight; break;
+            default:  return std::nullopt;
+        }
+    }
+
+    for (const Move& legal : generate_legal_moves(pos)) {
+        if (legal.from == from && legal.to == to && legal.promotion == promo) {
+            return legal;
+        }
+    }
+
+    return std::nullopt;
 }
 
 } // namespace checkmate

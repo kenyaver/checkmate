@@ -4,3 +4,5 @@ bazel-bin
 bazel-out
 bazel-testlogs
 bazel-checkmate
+compile_commands.json
+external

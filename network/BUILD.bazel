@@ -1,0 +1,11 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+cc_binary(
+    name = "chess_server",
+    srcs = ["server_main.cpp"],
+    linkopts = ["-lpthread"],
+    deps = [
+        "//core:core",
+        "@asio//:asio_no_openssl",
+    ],
+)

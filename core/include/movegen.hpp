@@ -4,6 +4,7 @@
 #include "types.hpp"
 
 #include <vector>
+#include <optional>
 
 namespace checkmate {
 
@@ -164,5 +165,16 @@ enum class GameStatus {
  * @return Значение из перечисления GameStatus.
  */
 GameStatus get_game_status(const Position& pos);
+
+/**
+ * @brief Преобразует ход в стандартную строковую UCI-нотацию (например, "e2e4", "e7e8q").
+ */
+ std::string move_to_uci(Move m);
+
+ /**
+  * @brief Находит легальный ход в текущей позиции по строке UCI-нотации.
+  * @return Объект Move, если ход корректен и легален, иначе std::nullopt.
+  */
+ std::optional<Move> uci_to_move(const Position& pos, std::string_view uci_str);
 
 } // namespace checkmate
