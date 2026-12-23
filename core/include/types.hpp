@@ -4,16 +4,27 @@
 
 namespace checkmate {
 
+/**
+ * @brief Цвет фигуры или стороны в шахматной партии.
+ */
 enum class Color : std::uint8_t {
     White = 0,
     Black = 1,
     None = 2
 };
 
+/**
+ * @brief Инвертирует цвет стороны (белые <-> чёрные).
+ * @param c Исходный цвет.
+ * @return Противоположный цвет.
+ */
 constexpr Color operator~(Color c) {
     return c == Color::White ? Color::Black : Color::White;
 }
 
+/**
+ * @brief Тип шахматной фигуры.
+ */
 enum class PieceType : std::uint8_t {
     Pawn = 0,
     Knight = 1,
@@ -24,6 +35,9 @@ enum class PieceType : std::uint8_t {
     None = 6
 };
 
+/**
+ * @brief Индексы клеток шахматной доски (порядок LERF: A1 = 0, H8 = 63).
+ */
 enum Square : std::uint8_t {
     A1, B1, C1, D1, E1, F1, G1, H1,
     A2, B2, C2, D2, E2, F2, G2, H2,
@@ -36,12 +50,15 @@ enum Square : std::uint8_t {
     NoSquare = 64
 };
 
+/**
+ * @brief Представление шахматного хода.
+ */
 struct Move {
     Square from = NoSquare;
     Square to = NoSquare;
-    PieceType promotion = PieceType::None;
-    bool is_en_passant = false;
-    bool is_castling = false;
+    PieceType promotion = PieceType::None;   ///< Тип фигуры при превращении пешки (PieceType::None, если без превращения).
+    bool is_en_passant = false;              ///< Флаг взятия на проходе.
+    bool is_castling = false;                ///< Флаг рокировки.
 
     bool operator==(const Move&) const = default;
 };

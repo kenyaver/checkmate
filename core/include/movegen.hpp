@@ -9,6 +9,10 @@ namespace checkmate {
 
     namespace detail {
 
+        /**
+         * @brief Вычисляет на этапе компиляции таблицу атак коня для всех 64 клеток доски.
+         * @return Массив битбордов, где каждый элемент содержит маску атакуемых конём полей.
+         */
         constexpr std::array<Bitboard, 64> init_knight_attacks() {
             std::array<Bitboard, 64> table{};
             for (int sq = 0; sq < 64; ++sq) {
@@ -27,6 +31,10 @@ namespace checkmate {
             return table;
         }
         
+        /**
+         * @brief Вычисляет на этапе компиляции таблицу атак короля для всех 64 клеток доски.
+         * @return Массив битбордов, где каждый элемент содержит маску соседних клеток для короля.
+         */
         constexpr std::array<Bitboard, 64> init_king_attacks() {
             std::array<Bitboard, 64> table{};
             for (int sq = 0; sq < 64; ++sq) {
@@ -42,22 +50,61 @@ namespace checkmate {
             return table;
         }
         
+        /// @brief Предвычисленная таблица атак коня.
         inline constexpr auto KnightAttacksTable = init_knight_attacks();
+        /// @brief Предвычисленная таблица атак короля.
         inline constexpr auto KingAttacksTable   = init_king_attacks();
         
     } // namespace detail
         
+/**
+ * @brief Возвращает битборд полей, атакуемых конём с указанной клетки.
+ * @param sq Клетка расположения коня.
+ * @return Битовая маска атакуемых клеток.
+ */
 constexpr Bitboard knight_attacks(Square sq) {
     return detail::KnightAttacksTable[static_cast<int>(sq)];
 }
 
+/**
+ * @brief Возвращает битборд полей, атакуемых королём с указанной клетки.
+ * @param sq Клетка расположения короля.
+ * @return Битовая маска атакуемых клеток.
+ */
 constexpr Bitboard king_attacks(Square sq) {
     return detail::KingAttacksTable[static_cast<int>(sq)];
 }
 
+/**
+ * @brief Вычисляет битборд атак ладьи с учётом занятых клеток на доске.
+ * @param sq Клетка расположения ладьи.
+ * @param occupied Битовая маска всех занятых клеток на доске.
+ * @return Битовая маска полей, находящихся под боем ладьи.
+ */
 Bitboard rook_attacks(Square sq, Bitboard occupied);
+
+/**
+ * @brief Вычисляет битборд атак слона с учётом занятых клеток на доске.
+ * @param sq Клетка расположения слона.
+ * @param occupied Битовая маска всех занятых клеток на доске.
+ * @return Битовая маска полей, находящихся под боем слона.
+ */
 Bitboard bishop_attacks(Square sq, Bitboard occupied);
+
+/**
+ * @brief Вычисляет битборд атак ферзя с учётом занятых клеток на доске.
+ * @param sq Клетка расположения ферзя.
+ * @param occupied Битовая маска всех занятых клеток на доске.
+ * @return Битовая маска полей, находящихся под боем ферзя.
+ */
 Bitboard queen_attacks(Square sq, Bitboard occupied);
+
+/**
+ * @brief Вычисляет битборд полей, атакуемых пешкой указанного цвета с заданной клетки.
+ * @param c Цвет пешки (определяет направление атаки).
+ * @param sq Клетка расположения пешки.
+ * @return Битовая маска диагональных полей, которые бьёт пешка.
+ */
 constexpr Bitboard pawn_attacks(Color c, Square sq) {
     const Bitboard bb = square_bb(sq);
     if (c == Color::White) {
@@ -67,21 +114,53 @@ constexpr Bitboard pawn_attacks(Color c, Square sq) {
     }
 }
 
+/**
+ * @brief Проверяет, находится ли заданная клетка под боем фигур указанного цвета.
+ * @param pos Текущая игровая позиция.
+ * @param sq Проверяемая клетка.
+ * @param attacker Цвет атакующей стороны.
+ * @return true, если клетка атакована хотя бы одной фигурой стороны @p attacker, иначе false.
+ */
 bool is_square_attacked(const Position& pos, Square sq, Color attacker);
+
+/**
+ * @brief Проверяет, находится ли король указанной стороны под шахом.
+ * @param pos Текущая игровая позиция.
+ * @param side Цвет проверяемого короля.
+ * @return true, если король стороны @p side под шахом, иначе false.
+ */
 bool is_king_in_check(const Position& pos, Color side);
 
-
+/**
+ * @brief Генерирует список всех псевдолегальных ходов для текущей активной стороны.
+ * @note Псевдолегальные ходы соблюдают правила передвижения фигур, но могут оставлять собственного короля под шахом.
+ * @param pos Текущая игровая позиция.
+ * @return Вектор псевдолегальных ходов.
+ */
 std::vector<Move> generate_pseudo_legal_moves(const Position& pos);
+
+/**
+ * @brief Генерирует список всех строго легальных ходов для текущей активной стороны.
+ * @param pos Текущая игровая позиция.
+ * @return Вектор легальных ходов, после которых собственный король не находится под шахом.
+ */
 std::vector<Move> generate_legal_moves(const Position& pos);
 
-
+/**
+ * @brief Статус завершения или продолжения шахматной партии.
+ */
 enum class GameStatus {
-    InProgress,
-    Checkmate,
-    Stalemate,
-    Draw50Moves // Ничья по правилу 50 ходов
+    InProgress,  ///< Партия продолжается.
+    Checkmate,   ///< Мат активной стороне.
+    Stalemate,   ///< Пат (ничья из-за отсутствия легальных ходов без шаха).
+    Draw50Moves  ///< Ничья по правилу 50 ходов.
 };
 
+/**
+ * @brief Определяет текущее состояние партии (продолжается, мат, пат или ничья).
+ * @param pos Текущая игровая позиция.
+ * @return Значение из перечисления GameStatus.
+ */
 GameStatus get_game_status(const Position& pos);
 
 } // namespace checkmate
