@@ -45,12 +45,20 @@ std::string status_to_string(checkmate::GameStatus status, checkmate::Color side
     }
 }
 
+struct PlayerConnection {
+    tcp::socket socket;
+    asio::streambuf read_buf{kMaxLineLength};
+    std::deque<std::string> write_queue;
+
+    explicit PlayerConnection(tcp::socket sock) : socket(std::move(sock)) {}
+};
+
 class GameSession : public std::enable_shared_from_this<GameSession> {
 public:
-    GameSession(int id, tcp::socket white_sock, tcp::socket black_sock)
-        : id_(id),
-          players_{Player{std::move(white_sock), checkmate::Color::White},
-                   Player{std::move(black_sock), checkmate::Color::Black}} {}
+GameSession(int id, std::unique_ptr<PlayerConnection> white_conn, std::unique_ptr<PlayerConnection> black_conn)
+: id_(id),
+  players_{Player{std::move(white_conn), checkmate::Color::White},
+           Player{std::move(black_conn), checkmate::Color::Black}} {}
 
     void start() {
         std::cout << "[Session " << id_ << "] Партия началась.\n";
@@ -64,22 +72,20 @@ public:
 
 private:
     struct Player {
-        tcp::socket socket;
+        std::unique_ptr<PlayerConnection> conn;
         checkmate::Color color;
-        asio::streambuf read_buf{kMaxLineLength};
-        std::deque<std::string> write_queue;
 
-        Player(tcp::socket sock, checkmate::Color c)
-            : socket(std::move(sock)), color(c) {}
+        Player(std::unique_ptr<PlayerConnection> c, checkmate::Color col)
+            : conn(std::move(c)), color(col) {}
     };
 
     void do_read(int idx) {
         auto self = shared_from_this();
         asio::async_read_until(
-            players_[idx].socket,
-            players_[idx].read_buf,
+            players_[idx].conn->socket,
+            players_[idx].conn->read_buf,
             '\n',
-            [this, self, idx](const asio::error_code& ec, std::size_t /*bytes_transferred*/) {
+            [this, self, idx](const asio::error_code& ec, std::size_t) {
                 if (finished_) {
                     return;
                 }
@@ -88,7 +94,7 @@ private:
                     return;
                 }
 
-                std::istream is(&players_[idx].read_buf);
+                std::istream is(&players_[idx].conn->read_buf);
                 std::string line;
                 std::getline(is, line);
                 if (!line.empty() && line.back() == '\r') {
@@ -158,8 +164,8 @@ private:
         std::string data(msg);
         data.push_back('\n');
 
-        const bool write_in_progress = !players_[idx].write_queue.empty();
-        players_[idx].write_queue.push_back(std::move(data));
+        const bool write_in_progress = !players_[idx].conn->write_queue.empty();
+        players_[idx].conn->write_queue.push_back(std::move(data));
 
         if (!write_in_progress) {
             do_write(idx);
@@ -174,9 +180,9 @@ private:
     void do_write(int idx) {
         auto self = shared_from_this();
         asio::async_write(
-            players_[idx].socket,
-            asio::buffer(players_[idx].write_queue.front()),
-            [this, self, idx](const asio::error_code& ec, std::size_t /*bytes_transferred*/) {
+            players_[idx].conn->socket,
+            asio::buffer(players_[idx].conn->write_queue.front()),
+            [this, self, idx](const asio::error_code& ec, std::size_t) {
                 if (ec) {
                     if (!finished_) {
                         handle_disconnect(idx);
@@ -184,8 +190,8 @@ private:
                     return;
                 }
 
-                players_[idx].write_queue.pop_front();
-                if (!players_[idx].write_queue.empty()) {
+                players_[idx].conn->write_queue.pop_front();
+                if (!players_[idx].conn->write_queue.empty()) {
                     do_write(idx);
                 }
             });
@@ -199,14 +205,13 @@ private:
                   << " отключился.\n";
         const int opponent_idx = 1 - idx;
         send(opponent_idx, "OPPONENT_DISCONNECTED");
-        finished_ = true;
-        close_socket(players_[idx].socket);
+        close_session();
+        close_socket(players_[idx].conn->socket);
     }
-    
+
     void close_session() {
         finished_ = true;
     }
-    
 
     int id_;
     bool finished_ = false;
@@ -223,6 +228,14 @@ public:
     }
 
 private:
+    struct WaitingPlayer {
+        std::unique_ptr<PlayerConnection> conn;
+        bool matched = false;
+
+        explicit WaitingPlayer(tcp::socket sock)
+            : conn(std::make_unique<PlayerConnection>(std::move(sock))) {}
+    };
+
     void do_accept() {
         acceptor_.async_accept([this](const asio::error_code& ec, tcp::socket socket) {
             if (!ec) {
@@ -238,46 +251,105 @@ private:
         asio::error_code ec;
         const auto endpoint = socket.remote_endpoint(ec);
         std::cout << "[Server] Подключился клиент: "
-                  << (ec ? "unknown" : endpoint.address().to_string()) << "\n";
+                << (ec ? "unknown" : endpoint.address().to_string()) << "\n";
 
-        if (!waiting_player_.has_value()) {
-            waiting_player_.emplace(std::move(socket));
-            // Можно отправить клиенту статус ожидания соперника
-            std::string msg = "WAITING_OPPONENT\n";
-            asio::write(*waiting_player_, asio::buffer(msg), ec);
-            if (ec) {
-                std::cout << "[Server] Ожидающий игрок отключился до начала партии.\n";
-                waiting_player_.reset();
-            }
+        if (!waiting_player_) {
+            waiting_player_ = std::make_shared<WaitingPlayer>(std::move(socket));
+            send_to_waiting(waiting_player_, "WAITING_OPPONENT");
+            read_from_waiting(waiting_player_);
         } else {
-            tcp::socket white_sock = std::move(*waiting_player_);
+            auto white_waiter = std::move(waiting_player_);
             waiting_player_.reset();
 
-            // Проверяем, не отвалился ли первый игрок, пока ждал второго
-            if (!is_socket_alive(white_sock)) {
-                std::cout << "[Server] Первый игрок отвалился, ставим нового в очередь.\n";
-                handle_new_connection(std::move(socket));
-                return;
-            }
+            white_waiter->matched = true;
+            [[maybe_unused]] const auto cancel_ec = white_waiter->conn->socket.cancel(ec);
 
             auto session = std::make_shared<GameSession>(
-                ++next_session_id_, std::move(white_sock), std::move(socket));
+                ++next_session_id_,
+                std::move(white_waiter->conn),
+                std::make_unique<PlayerConnection>(std::move(socket)));
             session->start();
         }
     }
 
-    static bool is_socket_alive(tcp::socket& sock) {
-        asio::error_code ec;
-        char buf[1];
-        sock.non_blocking(true, ec);
-        const std::size_t n = sock.receive(asio::buffer(buf), tcp::socket::message_peek, ec);
-        sock.non_blocking(false, ec);
-        return (ec == asio::error::would_block || ec == asio::error::try_again || n > 0);
+    void send_to_waiting(const std::shared_ptr<WaitingPlayer>& waiter, std::string_view msg) {
+        if (waiter->matched) {
+            return;
+        }
+        std::string data(msg);
+        data.push_back('\n');
+
+        const bool write_in_progress = !waiter->conn->write_queue.empty();
+        waiter->conn->write_queue.push_back(std::move(data));
+
+        if (!write_in_progress) {
+            write_to_waiting(waiter);
+        }
+    }
+
+    void write_to_waiting(const std::shared_ptr<WaitingPlayer>& waiter) {
+        asio::async_write(
+            waiter->conn->socket,
+            asio::buffer(waiter->conn->write_queue.front()),
+            [this, waiter](const asio::error_code& ec, std::size_t /*bytes_transferred*/) {
+                if (waiter->matched) {
+                    return;
+                }
+                if (ec) {
+                    drop_waiting_player(waiter);
+                    return;
+                }
+
+                waiter->conn->write_queue.pop_front();
+                if (!waiter->conn->write_queue.empty()) {
+                    write_to_waiting(waiter);
+                }
+            });
+    }
+
+    void read_from_waiting(const std::shared_ptr<WaitingPlayer>& waiter) {
+        asio::async_read_until(
+            waiter->conn->socket,
+            waiter->conn->read_buf,
+            '\n',
+            [this, waiter](const asio::error_code& ec, std::size_t /*bytes_transferred*/) {
+                if (waiter->matched) {
+                    return;
+                }
+                if (ec) {
+                    drop_waiting_player(waiter);
+                    return;
+                }
+
+                std::istream is(&waiter->conn->read_buf);
+                std::string line;
+                std::getline(is, line);
+                if (!line.empty() && line.back() == '\r') {
+                    line.pop_back();
+                }
+
+                if (line == "PING") {
+                    send_to_waiting(waiter, "PONG");
+                } else {
+                    send_to_waiting(waiter, "WAITING_OPPONENT");
+                }
+
+                read_from_waiting(waiter);
+            });
+    }
+
+    void drop_waiting_player(const std::shared_ptr<WaitingPlayer>& waiter) {
+        if (waiting_player_ == waiter) {
+            std::cout << "[Server] Ожидающий игрок отключился из очереди.\n";
+            close_socket(waiter->conn->socket);
+            waiting_player_.reset();
+        }
     }
 
     tcp::acceptor acceptor_;
-    std::optional<tcp::socket> waiting_player_;
+    std::shared_ptr<WaitingPlayer> waiting_player_;
     int next_session_id_ = 0;
+
 };
 
 } // namespace
@@ -286,12 +358,12 @@ int main(int argc, char* argv[]) {
     unsigned short port = 5555;
     if (argc > 1) {
         try {
-            const int parsed = std::stoi(argv[1]);
-            if (parsed < 1 || parsed > 65535) {
+            const int parsed_port = std::stoi(argv[1]);
+            if (parsed_port < 1 || parsed_port > 65535) {
                 std::cerr << "Порт должен быть в диапазоне 1..65535\n";
                 return 1;
             }
-            port = static_cast<unsigned short>(parsed);
+            port = static_cast<unsigned short>(parsed_port);
         } catch (const std::exception&) {
             std::cerr << "Некорректный номер порта\n";
             return 1;

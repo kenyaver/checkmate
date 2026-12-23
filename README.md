@@ -31,11 +31,11 @@ bazel test //tests/...
 ### Запуск сервера
 По умолчанию сервер запускается на порту `5555`:
 ```bash
-bazel run //network:server_main
+bazel run //network:chess_server
 ```
 Либо с указанием произвольного порта:
 ```bash
-bazel run //network:server_main -- 8080
+bazel run //network:chess_server -- 8080
 ```
 
 ## Сетевой протокол
