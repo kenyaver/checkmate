@@ -113,6 +113,12 @@ public:
      */
     std::string to_string() const;
 
+    /**
+    * @brief дает доступ к копии Position::halfmove_clock_
+    * @return копия Position::halfmove_clock_
+    */
+    int get_halfmove_clock() const { return halfmove_clock_; }
+
 private:
     std::array<Bitboard, 6> by_type_{};  ///< Битборды фигур, сгруппированные по типу.
     std::array<Bitboard, 2> by_color_{}; ///< Битборды фигур, сгруппированные по цвету.
