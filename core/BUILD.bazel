@@ -5,6 +5,7 @@ cc_library(
     srcs = [
         "src/bitboard.cpp",
         "src/position.cpp",
+        "src/movegen.cpp",
     ],
     hdrs = [
         "include/bitboard.hpp",
