@@ -1,11 +1,19 @@
-load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+
+cc_library(
+    name = "server_lib",
+    srcs = ["server_lib.cpp"],
+    hdrs = ["server_lib.hpp"],
+    includes = ["."],
+    visibility = ["//tests:__pkg__"],
+    deps = [
+        "//core",
+        "@asio",
+    ],
+)
 
 cc_binary(
     name = "chess_server",
     srcs = ["server_main.cpp"],
-    linkopts = ["-lpthread"],
-    deps = [
-        "//core:core",
-        "@asio//:asio_no_openssl",
-    ],
+    deps = [":server_lib"],
 )
