@@ -21,6 +21,11 @@ constexpr Bitboard FileBBB = FileABB << 1;
 constexpr Bitboard FileGBB = FileABB << 6;
 constexpr Bitboard FileHBB = FileABB << 7;
 
+constexpr Bitboard Rank1BB = 0x00000000000000FFULL;
+constexpr Bitboard Rank2BB = Rank1BB << 8;
+constexpr Bitboard Rank7BB = Rank1BB << 48;
+constexpr Bitboard Rank8BB = Rank1BB << 56;
+
 constexpr Bitboard square_bb(Square s) {
     return 1ULL << static_cast<std::uint8_t>(s);
 }
