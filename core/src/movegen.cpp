@@ -27,6 +27,52 @@ Bitboard sliding_attacks(Square sq, Bitboard occupied, const int (&dr)[4], const
     return attacks;
 }
 
+// Маски белых и чёрных полей доски (для проверки однопольных слонов)
+constexpr Bitboard LightSquaresBB = 0x55AA55AA55AA55AAULL;
+constexpr Bitboard DarkSquaresBB  = ~LightSquaresBB;
+
+bool is_insufficient_material(const Position& pos) {
+    // Если есть хотя бы одна пешка, ладья или ферзь — мат возможен
+    if (pos.pieces(Color::White, PieceType::Pawn)   | pos.pieces(Color::Black, PieceType::Pawn) |
+        pos.pieces(Color::White, PieceType::Rook)   | pos.pieces(Color::Black, PieceType::Rook) |
+        pos.pieces(Color::White, PieceType::Queen)  | pos.pieces(Color::Black, PieceType::Queen)) {
+        return false;
+    }
+
+    const Bitboard white_knights = pos.pieces(Color::White, PieceType::Knight);
+    const Bitboard black_knights = pos.pieces(Color::Black, PieceType::Knight);
+    const Bitboard white_bishops = pos.pieces(Color::White, PieceType::Bishop);
+    const Bitboard black_bishops = pos.pieces(Color::Black, PieceType::Bishop);
+
+    const int wn = popcount(white_knights);
+    const int bn = popcount(black_knights);
+    const int wb = popcount(white_bishops);
+    const int bb = popcount(black_bishops);
+
+    const int total_minors = wn + bn + wb + bb;
+
+    // 1. Король против короля (K vs K)
+    if (total_minors == 0) {
+        return true;
+    }
+
+    // 2. Король и одна лёгкая фигура против голого короля (K+N vs K или K+B vs K)
+    if (total_minors == 1) {
+        return true;
+    }
+
+    // 3. Король и слон против короля и слона ОДНОГО цвета полей (K+B vs K+B)
+    if (total_minors == 2 && wb == 1 && bb == 1) {
+        const bool white_on_light = (white_bishops & LightSquaresBB) != 0;
+        const bool black_on_light = (black_bishops & LightSquaresBB) != 0;
+        if (white_on_light == black_on_light) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 } // namespace
 
 Bitboard rook_attacks(Square sq, Bitboard occupied) {
@@ -247,10 +293,6 @@ std::vector<Move> generate_legal_moves(const Position& pos) {
 }
 
 GameStatus get_game_status(const Position& pos) {
-    // TODO: в Position пока нет публичного геттера для halfmove_clock_,
-    // поэтому проверку Draw50Moves можно активировать сразу после его добавления.
-    // if (pos.halfmove_clock() >= 100) return GameStatus::Draw50Moves;
-
     const std::vector<Move> legal_moves = generate_legal_moves(pos);
 
     if (legal_moves.empty()) {
@@ -258,6 +300,14 @@ GameStatus get_game_status(const Position& pos) {
             return GameStatus::Checkmate;
         }
         return GameStatus::Stalemate;
+    }
+
+    if (is_insufficient_material(pos)) {
+        return GameStatus::DrawInsufficientMaterial;
+    }
+
+    if (pos.is_threefold_repetition()) {
+        return GameStatus::DrawThreefoldRepetition;
     }
 
     if(pos.get_halfmove_clock() >= 100) {

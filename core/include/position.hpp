@@ -6,6 +6,7 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace checkmate {
 
@@ -119,6 +120,18 @@ public:
     */
     int get_halfmove_clock() const { return halfmove_clock_; }
 
+    /**
+    * @brief Возвращает текущий 64-битный Zobrist-хеш позиции.
+    */
+    std::uint64_t zobrist_key() const { return zobrist_key_; }
+
+    /**
+    * @brief Проверяет, встречалась ли текущая позиция в партии 3 или более раз.
+    * @details Оптимизировано с помощью счётчика halfmove_clock_, так как после взятия или хода пешки
+    * более ранние позиции повториться не могут.
+    */
+    bool is_threefold_repetition() const;
+
 private:
     std::array<Bitboard, 6> by_type_{};  ///< Битборды фигур, сгруппированные по типу.
     std::array<Bitboard, 2> by_color_{}; ///< Битборды фигур, сгруппированные по цвету.
@@ -128,6 +141,8 @@ private:
     Square ep_square_ = NoSquare;          ///< Клетка, доступная для взятия на проходе.
     int halfmove_clock_ = 0;               ///< Счётчик полуходов без взятий и ходов пешек (для правила 50 ходов).
     int fullmove_number_ = 1;              ///< Номер текущего полного хода партии.
+    std::uint64_t zobrist_key_ = 0;       ///< Уникальный 64-битный хеш текущего состояния доски.
+    std::vector<std::uint64_t> history_;  ///< История Zobrist-ключей всех сыгранных в партии позиций.
 
     /**
      * @brief Помещает фигуру указанного цвета и типа на заданную клетку.

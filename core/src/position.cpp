@@ -1,6 +1,7 @@
 #include "bitboard.hpp"
 #include "position.hpp"
 #include "types.hpp"
+#include "zobrist.hpp"
 
 #include <cctype>
 #include <climits>
@@ -97,6 +98,29 @@ void Position::set_from_fen(const std::string_view fen) {
         int ep_rank = ep_part[1] - '1';
         ep_square_ = static_cast<Square>(ep_rank * 8 + ep_file);
     }
+
+    zobrist_key_ = 0;
+    for (int c = 0; c < 2; ++c) {
+        Color color = static_cast<Color>(c);
+        for (int pt = 0; pt < 6; ++pt) {
+            PieceType type = static_cast<PieceType>(pt);
+            Bitboard bb = pieces(color, type);
+            while (bb) {
+                Square sq = pop_lsb(bb);
+                zobrist_key_ ^= zobrist::piece_key(color, type, sq);
+            }
+        }
+    }
+    if (side_to_move_ == Color::Black) {
+        zobrist_key_ ^= zobrist::side_key();
+    }
+    zobrist_key_ ^= zobrist::castling_key(castling_);
+    if (ep_square_ != NoSquare) {
+        zobrist_key_ ^= zobrist::ep_key(ep_square_ % 8);
+    }
+
+    history_.clear();
+    history_.push_back(zobrist_key_);
 }
 
 std::string Position::to_string() const {
@@ -130,6 +154,12 @@ void Position::make_move(Move m) {
     const PieceType moving_piece = piece_on(m.from);
     const PieceType captured_piece = piece_on(m.to);
 
+    // Снимаем старые модификаторы состояния из хеша
+    zobrist_key_ ^= zobrist::castling_key(castling_);
+    if (ep_square_ != NoSquare) {
+        zobrist_key_ ^= zobrist::ep_key(ep_square_ % 8);
+    }
+
     if (moving_piece == PieceType::Pawn || captured_piece != PieceType::None) {
         halfmove_clock_ = 0;
     } else {
@@ -137,26 +167,47 @@ void Position::make_move(Move m) {
     }
 
     if (m.is_en_passant) {
-        // При взятии на проходе сбитая пешка стоит на одну горизонталь позади клетки назначения
         const Square cap_sq = static_cast<Square>(us == Color::White ? m.to - 8 : m.to + 8);
         remove_piece(them, PieceType::Pawn, cap_sq);
+        zobrist_key_ ^= zobrist::piece_key(them, PieceType::Pawn, cap_sq);
     } else if (captured_piece != PieceType::None) {
         remove_piece(them, captured_piece, m.to);
+        zobrist_key_ ^= zobrist::piece_key(them, captured_piece, m.to);
     }
 
     remove_piece(us, moving_piece, m.from);
-    if (m.promotion != PieceType::None) {
-        put_piece(us, m.promotion, m.to);
-    } else {
-        put_piece(us, moving_piece, m.to);
-    }
+    zobrist_key_ ^= zobrist::piece_key(us, moving_piece, m.from);
+
+    const PieceType placed_piece = (m.promotion != PieceType::None) ? m.promotion : moving_piece;
+    put_piece(us, placed_piece, m.to);
+    zobrist_key_ ^= zobrist::piece_key(us, placed_piece, m.to);
 
     if (m.is_castling) {
         switch (m.to) {
-            case G1: remove_piece(Color::White, PieceType::Rook, H1); put_piece(Color::White, PieceType::Rook, F1); break;
-            case C1: remove_piece(Color::White, PieceType::Rook, A1); put_piece(Color::White, PieceType::Rook, D1); break;
-            case G8: remove_piece(Color::Black, PieceType::Rook, H8); put_piece(Color::Black, PieceType::Rook, F8); break;
-            case C8: remove_piece(Color::Black, PieceType::Rook, A8); put_piece(Color::Black, PieceType::Rook, D8); break;
+            case G1:
+                remove_piece(Color::White, PieceType::Rook, H1);
+                put_piece(Color::White, PieceType::Rook, F1);
+                zobrist_key_ ^= zobrist::piece_key(Color::White, PieceType::Rook, H1);
+                zobrist_key_ ^= zobrist::piece_key(Color::White, PieceType::Rook, F1);
+                break;
+            case C1:
+                remove_piece(Color::White, PieceType::Rook, A1);
+                put_piece(Color::White, PieceType::Rook, D1);
+                zobrist_key_ ^= zobrist::piece_key(Color::White, PieceType::Rook, A1);
+                zobrist_key_ ^= zobrist::piece_key(Color::White, PieceType::Rook, D1);
+                break;
+            case G8:
+                remove_piece(Color::Black, PieceType::Rook, H8);
+                put_piece(Color::Black, PieceType::Rook, F8);
+                zobrist_key_ ^= zobrist::piece_key(Color::Black, PieceType::Rook, H8);
+                zobrist_key_ ^= zobrist::piece_key(Color::Black, PieceType::Rook, F8);
+                break;
+            case C8:
+                remove_piece(Color::Black, PieceType::Rook, A8);
+                put_piece(Color::Black, PieceType::Rook, D8);
+                zobrist_key_ ^= zobrist::piece_key(Color::Black, PieceType::Rook, A8);
+                zobrist_key_ ^= zobrist::piece_key(Color::Black, PieceType::Rook, D8);
+                break;
             default: break;
         }
     }
@@ -189,6 +240,37 @@ void Position::make_move(Move m) {
         ++fullmove_number_;
     }
     side_to_move_ = them;
+
+    // Добавляем новые модификаторы состояния в хеш
+    zobrist_key_ ^= zobrist::castling_key(castling_);
+    if (ep_square_ != NoSquare) {
+        zobrist_key_ ^= zobrist::ep_key(ep_square_ % 8);
+    }
+    zobrist_key_ ^= zobrist::side_key();
+
+    history_.push_back(zobrist_key_);
+}
+
+bool Position::is_threefold_repetition() const {
+    if (history_.size() < 5) { // Минимум 4 полухода между повторениями
+        return false;
+    }
+
+    int count = 1; // Текущая позиция (последний элемент history_) уже считается 1 раз
+    // Проверяем только позиции с момента последнего необратимого хода (halfmove_clock_),
+    // шагая назад через 2 полухода (так как очередь хода должна совпадать).
+    const int max_back = std::min(halfmove_clock_, static_cast<int>(history_.size()) - 1);
+    const std::size_t current_idx = history_.size() - 1;
+
+    for (int i = 2; i <= max_back; i += 2) {
+        if (history_[current_idx - i] == zobrist_key_) {
+            ++count;
+            if (count >= 3) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 } // namespace checkmate

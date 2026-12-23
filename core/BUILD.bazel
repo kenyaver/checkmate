@@ -12,6 +12,7 @@ cc_library(
         "include/movegen.hpp",
         "include/position.hpp",
         "include/types.hpp",
+        "include/zobrist.hpp",
     ],
     includes = ["include"],
     visibility = ["//visibility:public"],

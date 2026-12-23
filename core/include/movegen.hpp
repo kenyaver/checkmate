@@ -153,7 +153,9 @@ enum class GameStatus {
     InProgress,  ///< Партия продолжается.
     Checkmate,   ///< Мат активной стороне.
     Stalemate,   ///< Пат (ничья из-за отсутствия легальных ходов без шаха).
-    Draw50Moves  ///< Ничья по правилу 50 ходов.
+    Draw50Moves,  ///< Ничья по правилу 50 ходов.
+    DrawInsufficientMaterial, ///< Недостаточно фигур для мата.
+    DrawThreefoldRepetition ///< Троекратное повторение позиций фигур на доске.
 };
 
 /**
