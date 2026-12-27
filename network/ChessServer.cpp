@@ -106,6 +106,9 @@ void ChessServer::drop_waiting_player(const std::shared_ptr<WaitingPlayer>& wait
 
 void ChessServer::do_accept() {
     acceptor_.async_accept([this](const asio::error_code& ec, tcp::socket socket) {
+        if (ec == asio::error::operation_aborted) {
+            return;
+        }
         if (!ec) {
             handle_new_connection(std::move(socket));
         } else {
