@@ -61,6 +61,20 @@ private:
     asio::streambuf buf_;
 };
 
+void expect_game_start(TestClient& white,
+                       TestClient& black,
+                       std::string_view expected_tc = "TIME_CONTROL 300000 0",
+                       std::string_view expected_fen = std::string(checkmate::Position::startFEN)) {
+    EXPECT_EQ(white.recv(), "WELCOME white");
+    EXPECT_EQ(black.recv(), "WELCOME black");
+    EXPECT_EQ(white.recv(), expected_tc);
+    EXPECT_EQ(black.recv(), expected_tc);
+    EXPECT_EQ(white.recv(), "POSITION " + std::string(expected_fen));
+    EXPECT_EQ(black.recv(), "POSITION " + std::string(expected_fen));
+    EXPECT_EQ(white.recv(), "START");
+    EXPECT_EQ(black.recv(), "START");
+}
+
 class ServerTest : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -87,6 +101,7 @@ TEST_F(ServerTest, LobbyPingAndDisconnectBeforeMatch) {
     asio::io_context client_io;
 
     TestClient first(client_io, port_);
+    first.send("QUICK_MATCH");
     EXPECT_EQ(first.recv(), "WAITING_OPPONENT");
 
     first.send("PING");
@@ -100,29 +115,23 @@ TEST_F(ServerTest, LobbyPingAndDisconnectBeforeMatch) {
 
     // Следующий подключившийся снова должен стать первым (белыми)
     TestClient next_first(client_io, port_);
+    next_first.send("QUICK_MATCH");
     EXPECT_EQ(next_first.recv(), "WAITING_OPPONENT");
 
     TestClient second(client_io, port_);
-    EXPECT_EQ(next_first.recv(), "WELCOME white");
-    EXPECT_EQ(second.recv(), "WELCOME black");
-    EXPECT_EQ(next_first.recv(), "TIME_CONTROL 300000 0");
-    EXPECT_EQ(second.recv(), "TIME_CONTROL 300000 0");
-    EXPECT_EQ(next_first.recv(), "START");
-    EXPECT_EQ(second.recv(), "START");
+    second.send("QUICK_MATCH");
+    expect_game_start(next_first, second);
 }
 
 TEST_F(ServerTest, ValidationAndFoolsMate) {
     asio::io_context client_io;
     TestClient white(client_io, port_);
+    white.send("QUICK_MATCH");
     EXPECT_EQ(white.recv(), "WAITING_OPPONENT");
 
     TestClient black(client_io, port_);
-    EXPECT_EQ(white.recv(), "WELCOME white");
-    EXPECT_EQ(black.recv(), "WELCOME black");
-    EXPECT_EQ(white.recv(), "TIME_CONTROL 300000 0");
-    EXPECT_EQ(black.recv(), "TIME_CONTROL 300000 0");
-    EXPECT_EQ(white.recv(), "START");
-    EXPECT_EQ(black.recv(), "START");
+    black.send("QUICK_MATCH");
+    expect_game_start(white, black);
 
     // Ход не в свою очередь
     black.send("MOVE e7e5");
@@ -158,14 +167,12 @@ TEST_F(ServerTest, ResignAndMidGameDisconnect) {
     // 1. Проверка сдачи (чёрные сдаются во время хода белых)
     {
         TestClient white(client_io, port_);
+        white.send("QUICK_MATCH");
         EXPECT_EQ(white.recv(), "WAITING_OPPONENT");
+
         TestClient black(client_io, port_);
-        EXPECT_EQ(white.recv(), "WELCOME white");
-        EXPECT_EQ(black.recv(), "WELCOME black");
-        EXPECT_EQ(white.recv(), "TIME_CONTROL 300000 0");
-        EXPECT_EQ(black.recv(), "TIME_CONTROL 300000 0");
-        EXPECT_EQ(white.recv(), "START");
-        EXPECT_EQ(black.recv(), "START");
+        black.send("QUICK_MATCH");
+        expect_game_start(white, black);
 
         black.send("RESIGN");
         EXPECT_EQ(white.recv(), "GAME_OVER resign_white");
@@ -175,18 +182,107 @@ TEST_F(ServerTest, ResignAndMidGameDisconnect) {
     // 2. Проверка разрыва соединения во время партии
     {
         TestClient white(client_io, port_);
+        white.send("QUICK_MATCH");
         EXPECT_EQ(white.recv(), "WAITING_OPPONENT");
+
         TestClient black(client_io, port_);
-        EXPECT_EQ(white.recv(), "WELCOME white");
-        EXPECT_EQ(black.recv(), "WELCOME black");
-        EXPECT_EQ(white.recv(), "TIME_CONTROL 300000 0");
-        EXPECT_EQ(black.recv(), "TIME_CONTROL 300000 0");
-        EXPECT_EQ(white.recv(), "START");
-        EXPECT_EQ(black.recv(), "START");
+        black.send("QUICK_MATCH");
+        expect_game_start(white, black);
 
         white.close();
         EXPECT_EQ(black.recv(), "OPPONENT_DISCONNECTED");
     }
+}
+
+TEST_F(ServerTest, PrivateRoomsAndCustomFen) {
+    asio::io_context client_io;
+
+    TestClient host(client_io, port_);
+    TestClient guest(client_io, port_);
+
+    // Попытка создать комнату с битым FEN
+    host.send("CREATE invalid_fen_string");
+    EXPECT_EQ(host.recv(), "INVALID_FEN");
+
+    // Валидный FEN: ход чёрных, чёрный ферзь ставит мат в 1 ход (Qh4#)
+    constexpr std::string_view custom_fen =
+        "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2";
+    host.send("CREATE " + std::string(custom_fen));
+
+    const std::string created_resp = host.recv();
+    ASSERT_EQ(created_resp.rfind("ROOM_CREATED ", 0), std::size_t{0});
+    const std::string room_code = created_resp.substr(13);
+    EXPECT_EQ(room_code.size(), std::size_t{6});
+
+    // Попытка зайти по неверному коду
+    guest.send("JOIN WRONG1");
+    EXPECT_EQ(guest.recv(), "ROOM_NOT_FOUND");
+
+    // Вход по корректному коду
+    guest.send("JOIN " + room_code);
+    expect_game_start(host, guest, "TIME_CONTROL 300000 0", custom_fen);
+
+    // Повторный вход в уже занятую комнату невозможен
+    TestClient outsider(client_io, port_);
+    outsider.send("JOIN " + room_code);
+    EXPECT_EQ(outsider.recv(), "ROOM_NOT_FOUND");
+
+    // Согласно FEN сейчас ход чёрных (guest)
+    host.send("MOVE e2e3");
+    EXPECT_EQ(host.recv(), "NOT_YOUR_TURN");
+
+    guest.send("MOVE d8h4");
+    EXPECT_EQ(host.recv(), "MOVE d8h4");
+    EXPECT_EQ(guest.recv(), "MOVE d8h4");
+    host.recv_clock();
+    guest.recv_clock();
+
+    EXPECT_EQ(host.recv(), "GAME_OVER checkmate_black");
+    EXPECT_EQ(guest.recv(), "GAME_OVER checkmate_black");
+}
+
+TEST_F(ServerTest, DrawOfferAcceptDeclineAndResetOnMove) {
+    asio::io_context client_io;
+
+    TestClient white(client_io, port_);
+    white.send("QUICK_MATCH");
+    EXPECT_EQ(white.recv(), "WAITING_OPPONENT");
+
+    TestClient black(client_io, port_);
+    black.send("QUICK_MATCH");
+    expect_game_start(white, black);
+
+    // Принять ничью без предложения нельзя
+    black.send("DRAW_ACCEPT");
+    EXPECT_EQ(black.recv(), "INVALID");
+
+    // Белые предлагают ничью -> чёрные отклоняют
+    white.send("DRAW_OFFER");
+    EXPECT_EQ(black.recv(), "DRAW_OFFERED");
+
+    black.send("DRAW_DECLINE");
+    EXPECT_EQ(white.recv(), "DRAW_DECLINED");
+
+    // Белые снова предлагают ничью, но затем делают ход -> предложение сгорает
+    white.send("DRAW_OFFER");
+    EXPECT_EQ(black.recv(), "DRAW_OFFERED");
+
+    white.send("MOVE e2e4");
+    EXPECT_EQ(white.recv(), "MOVE e2e4");
+    EXPECT_EQ(black.recv(), "MOVE e2e4");
+    white.recv_clock();
+    black.recv_clock();
+
+    black.send("DRAW_ACCEPT");
+    EXPECT_EQ(black.recv(), "INVALID");
+
+    // Чёрные предлагают ничью -> белые принимают -> партия завершается ничьёй
+    black.send("DRAW_OFFER");
+    EXPECT_EQ(white.recv(), "DRAW_OFFERED");
+
+    white.send("DRAW_ACCEPT");
+    EXPECT_EQ(white.recv(), "GAME_OVER draw_agreement");
+    EXPECT_EQ(black.recv(), "GAME_OVER draw_agreement");
 }
 
 TEST(ChessClockTest, TimeoutAndIncrement) {
@@ -204,15 +300,12 @@ TEST(ChessClockTest, TimeoutAndIncrement) {
     // 1. Белые делают ход, получают инкремент, затем чёрные просрочивают время
     {
         TestClient white(client_io, port);
+        white.send("QUICK_MATCH");
         EXPECT_EQ(white.recv(), "WAITING_OPPONENT");
-        TestClient black(client_io, port);
 
-        EXPECT_EQ(white.recv(), "WELCOME white");
-        EXPECT_EQ(black.recv(), "WELCOME black");
-        EXPECT_EQ(white.recv(), "TIME_CONTROL 120 80");
-        EXPECT_EQ(black.recv(), "TIME_CONTROL 120 80");
-        EXPECT_EQ(white.recv(), "START");
-        EXPECT_EQ(black.recv(), "START");
+        TestClient black(client_io, port);
+        black.send("QUICK_MATCH");
+        expect_game_start(white, black, "TIME_CONTROL 120 80");
 
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         white.send("MOVE e2e4");
@@ -222,77 +315,59 @@ TEST(ChessClockTest, TimeoutAndIncrement) {
 
         const auto [w_ms, b_ms] = white.recv_clock();
         black.recv_clock();
-        // Было 120ms, потратили ~20ms, получили +80ms -> должно стать больше 120ms
         EXPECT_GT(w_ms, 120);
         EXPECT_EQ(b_ms, 120);
 
-        // Чёрные не ходят и ждут падения флага (120ms)
         const auto [w_final, b_final] = black.recv_clock();
         white.recv_clock();
         EXPECT_EQ(b_final, 0);
-        EXPECT_EQ(w_final, w_ms);
-
-        EXPECT_EQ(white.recv(), "GAME_OVER timeout_black");
-        EXPECT_EQ(black.recv(), "GAME_OVER timeout_black");
-    }
-
-    // 2. Белые сразу просрочивают время на первом ходе
-    {
-        TestClient white(client_io, port);
-        EXPECT_EQ(white.recv(), "WAITING_OPPONENT");
-        TestClient black(client_io, port);
-
-        EXPECT_EQ(white.recv(), "WELCOME white");
-        EXPECT_EQ(black.recv(), "WELCOME black");
-        EXPECT_EQ(white.recv(), "TIME_CONTROL 120 80");
-        EXPECT_EQ(black.recv(), "TIME_CONTROL 120 80");
-        EXPECT_EQ(white.recv(), "START");
-        EXPECT_EQ(black.recv(), "START");
-
-        const auto [w_final, b_final] = white.recv_clock();
-        black.recv_clock();
-        EXPECT_EQ(w_final, 0);
-        EXPECT_EQ(b_final, 120);
-
-        EXPECT_EQ(white.recv(), "GAME_OVER timeout_white");
-        EXPECT_EQ(black.recv(), "GAME_OVER timeout_white");
-    }
-
-    server.stop();
-    io.stop();
-    if (server_thread.joinable()) {
-        server_thread.join();
-    }
+EXPECT_EQ(w_final, w_ms);
+EXPECT_EQ(white.recv(), "GAME_OVER timeout_black");
+EXPECT_EQ(black.recv(), "GAME_OVER timeout_black");
 }
-
+// 2. Белые сразу просрочивают время на первом ходе
+{
+TestClient white(client_io, port);
+white.send("QUICK_MATCH");
+EXPECT_EQ(white.recv(), "WAITING_OPPONENT");
+TestClient black(client_io, port);
+black.send("QUICK_MATCH");
+expect_game_start(white, black, "TIME_CONTROL 120 80");
+const auto [w_final, b_final] = white.recv_clock();
+black.recv_clock();
+EXPECT_EQ(w_final, 0);
+EXPECT_EQ(b_final, 120);
+EXPECT_EQ(white.recv(), "GAME_OVER timeout_white");
+EXPECT_EQ(black.recv(), "GAME_OVER timeout_white");
+}
+server.stop();
+io.stop();
+if (server_thread.joinable()) {
+server_thread.join();
+}
+}
 TEST(ServerConfigTest, ParseTimeControlAndEnv) {
-    using checkmate::net::ServerConfig;
-
-    const auto blitz = ServerConfig::parse_time_control("3+2");
-    ASSERT_TRUE(blitz.has_value());
-    EXPECT_EQ(blitz->base_time, std::chrono::minutes(3));
-    EXPECT_EQ(blitz->increment, std::chrono::seconds(2));
-
-    const auto no_inc = ServerConfig::parse_time_control("10");
-    ASSERT_TRUE(no_inc.has_value());
-    EXPECT_EQ(no_inc->base_time, std::chrono::minutes(10));
-    EXPECT_EQ(no_inc->increment, std::chrono::seconds(0));
-
-    EXPECT_FALSE(ServerConfig::parse_time_control("0+5").has_value());
-    EXPECT_FALSE(ServerConfig::parse_time_control("5+-1").has_value());
-    EXPECT_FALSE(ServerConfig::parse_time_control("abc").has_value());
-    EXPECT_FALSE(ServerConfig::parse_time_control("").has_value());
-
-    setenv("CHESS_PORT", "7777", 1);
-    setenv("CHESS_TIME", "15+10", 1);
-    const auto cfg = ServerConfig::from_env();
-    ASSERT_TRUE(cfg.has_value());
-    EXPECT_EQ(cfg->port, 7777);
-    EXPECT_EQ(cfg->time_control.base_time, std::chrono::minutes(15));
-    EXPECT_EQ(cfg->time_control.increment, std::chrono::seconds(10));
-
-    unsetenv("CHESS_PORT");
-    unsetenv("CHESS_TIME");
+using checkmate::net::ServerConfig;
+const auto blitz = ServerConfig::parse_time_control("3+2");
+ASSERT_TRUE(blitz.has_value());
+EXPECT_EQ(blitz->base_time, std::chrono::minutes(3));
+EXPECT_EQ(blitz->increment, std::chrono::seconds(2));
+const auto no_inc = ServerConfig::parse_time_control("10");
+ASSERT_TRUE(no_inc.has_value());
+EXPECT_EQ(no_inc->base_time, std::chrono::minutes(10));
+EXPECT_EQ(no_inc->increment, std::chrono::seconds(0));
+EXPECT_FALSE(ServerConfig::parse_time_control("0+5").has_value());
+EXPECT_FALSE(ServerConfig::parse_time_control("5+-1").has_value());
+EXPECT_FALSE(ServerConfig::parse_time_control("abc").has_value());
+EXPECT_FALSE(ServerConfig::parse_time_control("").has_value());
+setenv("CHESS_PORT", "7777", 1);
+setenv("CHESS_TIME", "15+10", 1);
+const auto cfg = ServerConfig::from_env();
+ASSERT_TRUE(cfg.has_value());
+EXPECT_EQ(cfg->port, 7777);
+EXPECT_EQ(cfg->time_control.base_time, std::chrono::minutes(15));
+EXPECT_EQ(cfg->time_control.increment, std::chrono::seconds(10));
+unsetenv("CHESS_PORT");
+unsetenv("CHESS_TIME");
 }
-
 } // namespace

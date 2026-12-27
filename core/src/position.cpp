@@ -6,6 +6,9 @@
 #include <cctype>
 #include <climits>
 #include <sstream>
+#include <stdexcept>
+#include <charconv>
+#include <string_view>
 
 namespace checkmate {
 
@@ -34,79 +37,134 @@ PieceType Position::piece_on(Square sq) const {
     return PieceType::None;
 }
 
-void Position::set_from_fen(const std::string_view fen) {
+bool Position::try_set_from_fen(const std::string_view fen) {
+    const Position backup = *this;
+
+    auto fail = [&]() {
+        *this = backup;
+        return false;
+    };
+
     by_color_.fill(0);
     by_type_.fill(0);
-
     side_to_move_ = Color::White;
-
     castling_ = CastlingRights::NoCastling;
-
     ep_square_ = NoSquare;
-
     halfmove_clock_ = 0;
-
     fullmove_number_ = 1;
 
     std::istringstream ss{std::string(fen)};
     std::string board_part, turn_part, castling_part, ep_part;
-    ss >> board_part >> turn_part >> castling_part >> ep_part >> halfmove_clock_ >> fullmove_number_;
+    if (!(ss >> board_part >> turn_part >> castling_part >> ep_part)) {
+        return fail();
+    }
+
+    std::string halfmove_str, fullmove_str;
+    if (ss >> halfmove_str) {
+        if (!(ss >> fullmove_str)) {
+            return fail(); // передано 5 полей вместо 4 или 6
+        }
+        auto [p1, ec1] = std::from_chars(halfmove_str.data(), halfmove_str.data() + halfmove_str.size(), halfmove_clock_);
+        auto [p2, ec2] = std::from_chars(fullmove_str.data(), fullmove_str.data() + fullmove_str.size(), fullmove_number_);
+        if (ec1 != std::errc{} || p1 != halfmove_str.data() + halfmove_str.size() ||
+            ec2 != std::errc{} || p2 != fullmove_str.data() + fullmove_str.size() ||
+            halfmove_clock_ < 0 || fullmove_number_ < 1) {
+            return fail();
+        }
+    }
+
+    ss >> std::ws;
+    if (!ss.eof()) {
+        return fail();
+    }
 
     int rank = 7;
     int file = 0;
-    for(char ch: board_part) {
-        if(ch == '/') {
+    for (char ch : board_part) {
+        if (ch == '/') {
+            if (file != 8 || rank == 0) {
+                return fail();
+            }
             rank--;
             file = 0;
-        } else if(std::isdigit(static_cast<unsigned char>(ch))) {
-            file += ch - '0';
+        } else if (std::isdigit(static_cast<unsigned char>(ch))) {
+            const int step = ch - '0';
+            if (step < 1 || step > 8 || file + step > 8) {
+                return fail();
+            }
+            file += step;
         } else {
-            Color c = std::isupper(static_cast<unsigned char>(ch)) ? Color::White : Color::Black;
+            if (file >= 8) {
+                return fail();
+            }
+            const Color c = std::isupper(static_cast<unsigned char>(ch)) ? Color::White : Color::Black;
             PieceType pt = PieceType::None;
 
-            switch(std::tolower(static_cast<unsigned char>(ch))) {
-                case 'p': pt = PieceType::Pawn; break;
+            switch (std::tolower(static_cast<unsigned char>(ch))) {
+                case 'p':
+                    if (rank == 0 || rank == 7) return fail();
+                    pt = PieceType::Pawn;
+                    break;
                 case 'n': pt = PieceType::Knight; break;
                 case 'b': pt = PieceType::Bishop; break;
                 case 'r': pt = PieceType::Rook; break;
                 case 'q': pt = PieceType::Queen; break;
                 case 'k': pt = PieceType::King; break;
+                default: return fail();
             }
-            if(pt != PieceType::None) {
-                Square sq = static_cast<Square>(rank * 8 + file);
-                put_piece(c, pt, sq);
-            }
+            const Square sq = static_cast<Square>(rank * 8 + file);
+            put_piece(c, pt, sq);
             file++;
         }
     }
+    if (rank != 0 || file != 8) {
+        return fail();
+    }
 
-    side_to_move_ = (turn_part == "b") ? Color::Black : Color::White;
+    if (turn_part == "b") {
+        side_to_move_ = Color::Black;
+    } else if (turn_part == "w") {
+        side_to_move_ = Color::White;
+    } else {
+        return fail();
+    }
 
-    for(char ch: castling_part) {
-        switch (ch) {
-            case 'K': castling_ |= CastlingRights::WhiteOO; break;
-            case 'Q': castling_ |= CastlingRights::WhiteOOO; break;
-            case 'k': castling_ |= CastlingRights::BlackOO; break;
-            case 'q': castling_ |= CastlingRights::BlackOOO; break;
+    if (popcount(pieces(Color::Black, PieceType::King)) != 1 ||
+        popcount(pieces(Color::White, PieceType::King)) != 1) {
+        return fail();
+    }
+
+    if (castling_part != "-") {
+        for (char ch : castling_part) {
+            switch (ch) {
+                case 'K': castling_ |= CastlingRights::WhiteOO; break;
+                case 'Q': castling_ |= CastlingRights::WhiteOOO; break;
+                case 'k': castling_ |= CastlingRights::BlackOO; break;
+                case 'q': castling_ |= CastlingRights::BlackOOO; break;
+                default: return fail();
+            }
         }
     }
 
-    if(ep_part != "-" && ep_part.size() == 2 &&
-       ep_part[0] >= 'a' && ep_part[0] <= 'h' &&
-       (ep_part[1] == '3' || ep_part[1] == '6')) {
-        int ep_file = ep_part[0] - 'a';
-        int ep_rank = ep_part[1] - '1';
+    if (ep_part != "-") {
+        if (ep_part.size() != 2 ||
+            ep_part[0] < 'a' || ep_part[0] > 'h' ||
+            (ep_part[1] != '3' && ep_part[1] != '6')) {
+            return fail();
+        }
+        const int ep_file = ep_part[0] - 'a';
+        const int ep_rank = ep_part[1] - '1';
         ep_square_ = static_cast<Square>(ep_rank * 8 + ep_file);
     }
 
     zobrist_key_ = 0;
     for (int c = 0; c < 2; ++c) {
-        Color color = static_cast<Color>(c);
+        const Color color = static_cast<Color>(c);
         for (int pt = 0; pt < 6; ++pt) {
-            PieceType type = static_cast<PieceType>(pt);
+            const PieceType type = static_cast<PieceType>(pt);
             Bitboard bb = pieces(color, type);
             while (bb) {
-                Square sq = pop_lsb(bb);
+                const Square sq = pop_lsb(bb);
                 zobrist_key_ ^= zobrist::piece_key(color, type, sq);
             }
         }
@@ -121,6 +179,14 @@ void Position::set_from_fen(const std::string_view fen) {
 
     history_.clear();
     history_.push_back(zobrist_key_);
+
+    return true;
+}
+
+void Position::set_from_fen(const std::string_view fen) {
+    if (!try_set_from_fen(fen)) {
+        throw std::invalid_argument("Invalid FEN string");
+    }
 }
 
 std::string Position::to_string() const {

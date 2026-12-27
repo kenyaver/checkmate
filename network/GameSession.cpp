@@ -12,9 +12,11 @@ void GameSession::start() {
     send(1, "WELCOME black");
     broadcast("TIME_CONTROL " + std::to_string(time_control_.base_time.count()) + " " +
               std::to_string(time_control_.increment.count()));
+    broadcast("POSITION " + initial_fen_);
     broadcast("START");
 
-    start_turn_timer(0);
+    const int first_idx = (pos_.side_to_move() == Color::White) ? 0 : 1;
+    start_turn_timer(first_idx);
 
     do_read(0);
     do_read(1);
@@ -89,11 +91,47 @@ void GameSession::handle_command(int idx, std::string_view line) {
 
     if (line == "RESIGN") {
         const std::string result = (players_[idx].color == checkmate::Color::White)
-                                        ? "resign_black"
-                                        : "resign_white";
+                                       ? "resign_black"
+                                       : "resign_white";
         std::cout << "[Session " << id_ << "] Игрок сдался: " << result << "\n";
         broadcast("GAME_OVER " + result);
         close_session();
+        return;
+    }
+
+    if (line == "DRAW_OFFER") {
+        if (!draw_offered_by_.has_value()) {
+            draw_offered_by_ = idx;
+            send(1 - idx, "DRAW_OFFERED");
+        } else if (*draw_offered_by_ != idx) {
+            // Встречное предложение ничьей автоматически принимает её
+            std::cout << "[Session " << id_ << "] Ничья по обоюдному предложению.\n";
+            broadcast("GAME_OVER draw_agreement");
+            close_session();
+        } else {
+            send(idx, "INVALID");
+        }
+        return;
+    }
+
+    if (line == "DRAW_ACCEPT") {
+        if (draw_offered_by_.has_value() && *draw_offered_by_ != idx) {
+            std::cout << "[Session " << id_ << "] Ничья принята.\n";
+            broadcast("GAME_OVER draw_agreement");
+            close_session();
+        } else {
+            send(idx, "INVALID");
+        }
+        return;
+    }
+
+    if (line == "DRAW_DECLINE") {
+        if (draw_offered_by_.has_value()) {
+            draw_offered_by_.reset();
+            send(1 - idx, "DRAW_DECLINED");
+        } else {
+            send(idx, "INVALID");
+        }
         return;
     }
 
@@ -132,6 +170,8 @@ void GameSession::handle_command(int idx, std::string_view line) {
     players_[idx].time_left = players_[idx].time_left - elapsed + time_control_.increment;
 
     pos_.make_move(*parsed_move);
+    draw_offered_by_.reset();
+
     const std::string canonical_uci = checkmate::move_to_uci(*parsed_move);
     std::cout << "[Session " << id_ << "] Ход: " << canonical_uci << "\n";
 

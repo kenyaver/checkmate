@@ -38,9 +38,15 @@ public:
 
     /**
      * @brief Устанавливает позицию из строки в нотации FEN.
-     * @param fen Строка, описывающая расстановку фигур в нотации FEN.
+     * @throws std::invalid_argument Если строка FEN некорректна.
      */
-    void set_from_fen(std::string_view fen);
+     void set_from_fen(std::string_view fen);
+
+     /**
+      * @brief Безопасно пытается загрузить позицию из FEN без изменения текущего состояния при ошибке.
+      * @return true, если FEN валиден и позиция установлена, иначе false.
+      */
+     [[nodiscard]] bool try_set_from_fen(std::string_view fen);
 
     /**
      * @brief Возвращает битборд фигур указанного цвета и типа.

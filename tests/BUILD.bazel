@@ -24,4 +24,5 @@ cc_test(
         "@asio",
         "@googletest//:gtest_main",
     ],
+    size = "small",
 )
