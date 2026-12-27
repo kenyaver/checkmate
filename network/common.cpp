@@ -7,7 +7,7 @@ namespace checkmate::net {
 
 using asio::ip::tcp;
 
-inline void close_socket(tcp::socket& sock) {
+void close_socket(tcp::socket& sock) {
     if (!sock.is_open()) {
         return;
     }
