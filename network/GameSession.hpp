@@ -3,16 +3,27 @@
 #include "position.hpp"
 #include "PlayerConnection.hpp"
 
+#include <chrono>
 #include <string_view>
 
 namespace checkmate::net {
 
+struct TimeControl {
+    std::chrono::milliseconds base_time{std::chrono::minutes(5)};
+    std::chrono::milliseconds increment{std::chrono::seconds(0)};
+};
+
 class GameSession : public std::enable_shared_from_this<GameSession> {
     public:
-    GameSession(int id, std::unique_ptr<PlayerConnection> white_conn, std::unique_ptr<PlayerConnection> black_conn)
+    GameSession(int id,
+                std::unique_ptr<PlayerConnection> white_conn,
+                std::unique_ptr<PlayerConnection> black_conn,
+                TimeControl time_control = {})
     : id_(id),
-      players_{Player{std::move(white_conn), checkmate::Color::White},
-               Player{std::move(black_conn), checkmate::Color::Black}} {}
+      time_control_(time_control),
+      timer_(white_conn->socket.get_executor()),
+      players_{Player{std::move(white_conn), checkmate::Color::White, time_control.base_time},
+               Player{std::move(black_conn), checkmate::Color::Black, time_control.base_time}} {}
     
     void start();
     
@@ -20,9 +31,10 @@ class GameSession : public std::enable_shared_from_this<GameSession> {
     struct Player {
         std::unique_ptr<PlayerConnection> conn;
         checkmate::Color color;
+        std::chrono::milliseconds time_left;
 
-        Player(std::unique_ptr<PlayerConnection> c, checkmate::Color col)
-            : conn(std::move(c)), color(col) {}
+        Player(std::unique_ptr<PlayerConnection> c, checkmate::Color col, std::chrono::milliseconds initial_time)
+            : conn(std::move(c)), color(col), time_left(initial_time) {}
     };
 
     void do_read(int idx);
@@ -33,8 +45,16 @@ class GameSession : public std::enable_shared_from_this<GameSession> {
     void handle_disconnect(int idx);
     void close_session();
 
+    void start_turn_timer(int active_idx);
+    void broadcast_clock();
+
     int id_;
     bool finished_ = false;
+    TimeControl time_control_;
+    asio::steady_timer timer_;
+    std::chrono::steady_clock::time_point turn_started_at_;
+    std::uint64_t turn_token_;
+
     checkmate::Position pos_;
     Player players_[2];
 };

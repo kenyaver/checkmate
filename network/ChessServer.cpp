@@ -1,5 +1,5 @@
 #include "ChessServer.hpp"
-#include "GameSession.hpp"
+
 #include "common.hpp"
 
 namespace checkmate::net {
@@ -24,7 +24,8 @@ void ChessServer::handle_new_connection(tcp::socket socket) {
         auto session = std::make_shared<GameSession>(
             ++next_session_id_,
             std::move(white_waiter->conn),
-            std::make_unique<PlayerConnection>(std::move(socket)));
+            std::make_unique<PlayerConnection>(std::move(socket)),
+            time_control_);
         session->start();
     }
 }

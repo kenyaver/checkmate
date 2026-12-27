@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PlayerConnection.hpp"
+#include "GameSession.hpp"
 
 #include <asio.hpp>
 
@@ -11,9 +12,12 @@ namespace checkmate::net {
 
 class ChessServer {
     public:
-        ChessServer(asio::io_context& io, unsigned short port)
-            : acceptor_(io, tcp::endpoint(tcp::v4(), port)) {
-            std::cout << "[Server] Запущен на порту " << port << ". Ожидание игроков...\n";
+        ChessServer(asio::io_context& io, unsigned short port, TimeControl time_control = {})
+            : acceptor_(io, tcp::endpoint(tcp::v4(), port)),
+              time_control_(time_control) {
+                std::cout << "[Server] Запущен на порту " << port
+                << " (контроль: " << (time_control_.base_time.count() / 1000) << "+"
+                << (time_control_.increment.count() / 1000) << "). Ожидание игроков...\n";
             do_accept();
         }
     
@@ -38,6 +42,7 @@ class ChessServer {
         void drop_waiting_player(const std::shared_ptr<WaitingPlayer>& waiter);
     
         tcp::acceptor acceptor_;
+        TimeControl time_control_;
         std::shared_ptr<WaitingPlayer> waiting_player_;
         int next_session_id_ = 0;
     

@@ -1,5 +1,6 @@
 #include "GameSession.hpp"
 #include "common.hpp"
+#include <chrono>
 #include <iostream>
 
 namespace checkmate::net {
@@ -9,10 +10,45 @@ void GameSession::start() {
 
     send(0, "WELCOME white");
     send(1, "WELCOME black");
+    broadcast("TIME_CONTROL " + std::to_string(time_control_.base_time.count()) + " " +
+              std::to_string(time_control_.increment.count()));
     broadcast("START");
+
+    start_turn_timer(0);
 
     do_read(0);
     do_read(1);
+}
+
+void GameSession::start_turn_timer(int active_idx) {
+    if(finished_) {
+        return;
+    }
+
+    turn_started_at_ = std::chrono::steady_clock::now();
+    const std::uint64_t token = ++turn_token_;
+
+    timer_.expires_after(players_[active_idx].time_left);
+    auto self = shared_from_this();
+
+    timer_.async_wait([this, self, active_idx, token](const asio::error_code& ec) {
+        if (ec || finished_ || token != turn_token_) {
+            return;
+        }
+
+        players_[active_idx].time_left = std::chrono::milliseconds(0);
+        const std::string result = (active_idx == 0) ? "timeout_white" : "timeout_black";
+
+        std::cout << "[Session " << id_ << "] Время вышло: " << result << "\n";
+        broadcast_clock();
+        broadcast("GAME_OVER " + result);
+        close_session();
+    });
+}
+
+void GameSession::broadcast_clock() {
+    broadcast("CLOCK " + std::to_string(players_[0].time_left.count()) + " " +
+              std::to_string(players_[1].time_left.count()));
 }
 
 void GameSession::do_read(int idx) {
@@ -78,11 +114,29 @@ void GameSession::handle_command(int idx, std::string_view line) {
         return;
     }
 
+    const auto now = std::chrono::steady_clock::now();
+    const auto elapsed =
+        std::chrono::duration_cast<std::chrono::milliseconds>(now - turn_started_at_);
+
+    if (elapsed >= players_[idx].time_left) {
+        players_[idx].time_left = std::chrono::milliseconds(0);
+        const std::string result = (idx == 0) ? "timeout_white" : "timeout_black";
+        std::cout << "[Session " << id_ << "] Время вышло на ходе: " << result << "\n";
+        broadcast_clock();
+        broadcast("GAME_OVER " + result);
+        close_session();
+        return;
+    }
+
+    timer_.cancel();
+    players_[idx].time_left = players_[idx].time_left - elapsed + time_control_.increment;
+
     pos_.make_move(*parsed_move);
     const std::string canonical_uci = checkmate::move_to_uci(*parsed_move);
     std::cout << "[Session " << id_ << "] Ход: " << canonical_uci << "\n";
 
     broadcast("MOVE " + canonical_uci);
+    broadcast_clock();
 
     const auto status = checkmate::get_game_status(pos_);
     if (status != checkmate::GameStatus::InProgress) {
@@ -90,7 +144,10 @@ void GameSession::handle_command(int idx, std::string_view line) {
         std::cout << "[Session " << id_ << "] Партия окончена: " << result << "\n";
         broadcast("GAME_OVER " + result);
         close_session();
+        return;
     }
+
+    start_turn_timer(1 - idx);
 }
 
 void GameSession::send(int idx, std::string_view msg) {
@@ -147,6 +204,7 @@ void GameSession::handle_disconnect(int idx) {
 
 void GameSession::close_session() {
     finished_ = true;
+    timer_.cancel();
 }
 
 } // checkmate::net
