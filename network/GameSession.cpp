@@ -1,0 +1,152 @@
+#include "GameSession.hpp"
+#include "common.hpp"
+#include <iostream>
+
+namespace checkmate::net {
+
+void GameSession::start() {
+    std::cout << "[Session " << id_ << "] Партия началась.\n";
+
+    send(0, "WELCOME white");
+    send(1, "WELCOME black");
+    broadcast("START");
+
+    do_read(0);
+    do_read(1);
+}
+
+void GameSession::do_read(int idx) {
+    auto self = shared_from_this();
+    asio::async_read_until(
+        players_[idx].conn->socket,
+        players_[idx].conn->read_buf,
+        '\n',
+        [this, self, idx](const asio::error_code& ec, std::size_t) {
+            if (finished_) {
+                return;
+            }
+            if (ec) {
+                handle_disconnect(idx);
+                return;
+            }
+
+            std::istream is(&players_[idx].conn->read_buf);
+            std::string line;
+            std::getline(is, line);
+            if (!line.empty() && line.back() == '\r') {
+                line.pop_back();
+            }
+
+            handle_command(idx, line);
+
+            if (!finished_) {
+                do_read(idx);
+            }
+        });
+}
+
+void GameSession::handle_command(int idx, std::string_view line) {
+    if (line == "PING") {
+        send(idx, "PONG");
+        return;
+    }
+
+    if (line == "RESIGN") {
+        const std::string result = (players_[idx].color == checkmate::Color::White)
+                                        ? "resign_black"
+                                        : "resign_white";
+        std::cout << "[Session " << id_ << "] Игрок сдался: " << result << "\n";
+        broadcast("GAME_OVER " + result);
+        close_session();
+        return;
+    }
+
+    if (line.rfind("MOVE ", 0) != 0) {
+        send(idx, "INVALID");
+        return;
+    }
+
+    if (pos_.side_to_move() != players_[idx].color) {
+        send(idx, "NOT_YOUR_TURN");
+        return;
+    }
+
+    const std::string_view move_str = line.substr(5);
+    const auto parsed_move = checkmate::uci_to_move(pos_, move_str);
+    if (!parsed_move.has_value()) {
+        send(idx, "INVALID");
+        return;
+    }
+
+    pos_.make_move(*parsed_move);
+    const std::string canonical_uci = checkmate::move_to_uci(*parsed_move);
+    std::cout << "[Session " << id_ << "] Ход: " << canonical_uci << "\n";
+
+    broadcast("MOVE " + canonical_uci);
+
+    const auto status = checkmate::get_game_status(pos_);
+    if (status != checkmate::GameStatus::InProgress) {
+        const std::string result = status_to_string(status, pos_.side_to_move());
+        std::cout << "[Session " << id_ << "] Партия окончена: " << result << "\n";
+        broadcast("GAME_OVER " + result);
+        close_session();
+    }
+}
+
+void GameSession::send(int idx, std::string_view msg) {
+    if (finished_) {
+        return;
+    }
+    std::string data(msg);
+    data.push_back('\n');
+
+    const bool write_in_progress = !players_[idx].conn->write_queue.empty();
+    players_[idx].conn->write_queue.push_back(std::move(data));
+
+    if (!write_in_progress) {
+        do_write(idx);
+    }
+}
+
+void GameSession::broadcast(std::string_view msg) {
+    send(0, msg);
+    send(1, msg);
+}
+
+void GameSession::do_write(int idx) {
+    auto self = shared_from_this();
+    asio::async_write(
+        players_[idx].conn->socket,
+        asio::buffer(players_[idx].conn->write_queue.front()),
+        [this, self, idx](const asio::error_code& ec, std::size_t) {
+            if (ec) {
+                if (!finished_) {
+                    handle_disconnect(idx);
+                }
+                return;
+            }
+
+            players_[idx].conn->write_queue.pop_front();
+            if (!players_[idx].conn->write_queue.empty()) {
+                do_write(idx);
+            }
+        });
+}
+
+void GameSession::handle_disconnect(int idx) {
+    if (finished_) {
+        return;
+    }
+    std::cout << "[Session " << id_ << "] Игрок " << (idx == 0 ? "Белые" : "Чёрные")
+                << " отключился.\n";
+    const int opponent_idx = 1 - idx;
+    send(opponent_idx, "OPPONENT_DISCONNECTED");
+    close_session();
+    close_socket(players_[idx].conn->socket);
+}
+
+void GameSession::close_session() {
+    finished_ = true;
+}
+
+} // checkmate::net

@@ -1,9 +1,8 @@
-#include "server_lib.hpp"
+#include "ChessServer.hpp"
 
 #include <asio.hpp>
 
 #include <iostream>
-#include <string>
 
 int main(int argc, char* argv[]) {
     unsigned short port = 5555;
