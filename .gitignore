@@ -6,3 +6,5 @@ bazel-testlogs
 bazel-checkmate
 compile_commands.json
 external
+bazel-bin-host
+.dockerignore

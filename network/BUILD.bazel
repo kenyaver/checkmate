@@ -1,23 +1,37 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 
 cc_library(
+    name = "common",
+    srcs = ["common.cpp"],
+    hdrs = ["common.hpp"],
+    includes = ["."],
+    visibility = [
+        "//client:__pkg__",
+        "//tests:__pkg__",
+    ],
+    deps = [
+        "//core",
+        "@asio",
+    ],
+)
+
+cc_library(
     name = "server_lib",
     srcs = [
         "ChessServer.cpp",
         "GameSession.cpp",
         "ServerConfig.cpp",
-        "common.cpp",
     ],
     hdrs = [
         "ChessServer.hpp",
         "GameSession.hpp",
         "PlayerConnection.hpp",
         "ServerConfig.hpp",
-        "common.hpp",
     ],
     includes = ["."],
     visibility = ["//tests:__pkg__"],
     deps = [
+        ":common",
         "//core",
         "@asio",
     ],
