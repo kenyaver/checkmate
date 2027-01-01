@@ -1,3 +1,8 @@
+/**
+ * @file perft_test.cpp
+ * @brief Тесты корректности генератора ходов методом Perft (Performance Test, число узлов дерева легальных ходов на заданную глубину).
+ */
+
 #include "movegen.hpp"
 #include "position.hpp"
 
@@ -9,6 +14,12 @@
 
 namespace {
 
+/**
+ * @brief Рекурсивно считает число листовых узлов дерева всех легальных последовательностей ходов на глубину depth (Perft).
+ * @param pos Исходная позиция для перебора.
+ * @param depth Глубина перебора в полуходах (при depth == 0 возвращается 1).
+ * @return Количество узлов на заданной глубине дерева перебора.
+ */
 std::uint64_t perft(const checkmate::Position& pos, int depth) {
     if (depth == 0) {
         return 1ULL;
@@ -29,15 +40,22 @@ std::uint64_t perft(const checkmate::Position& pos, int depth) {
     return nodes;
 }
 
+/**
+ * @brief Описание одного эталонного теста Perft.
+ */
 struct PerftCase {
-    std::string_view name;
-    std::string_view fen;
-    int depth;
-    std::uint64_t expected_nodes;
+    std::string_view name;          ///< Человекочитаемое название тестового набора и глубины.
+    std::string_view fen;           ///< Начальная позиция в формате FEN.
+    int depth;                      ///< Глубина перебора (количество полуходов).
+    std::uint64_t expected_nodes;   ///< Эталонное (ожидаемое) количество узлов на этой глубине.
 };
 
 } // namespace
 
+/**
+ * @brief Запускает набор стандартных Perft-позиций (Startpos, Kiwipete, Position 3, Position 4), сравнивает число узлов с эталоном и замеряет время.
+ * @return 0, если все тесты дали ожидаемое количество узлов, иначе 1.
+ */
 int main() {
     using namespace checkmate;
 

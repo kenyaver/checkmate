@@ -8,6 +8,11 @@
 #include <string_view>
 #include <vector>
 
+/**
+ * @file position.hpp
+ * @brief Класс Position — представление шахматной позиции на битбордах, загрузка FEN, применение ходов и Zobrist-хеширование.
+ */
+
 namespace checkmate {
 
 /**
@@ -38,13 +43,15 @@ public:
 
     /**
      * @brief Устанавливает позицию из строки в нотации FEN.
+     * @param fen Строка в формате FEN (4 или 6 полей).
      * @throws std::invalid_argument Если строка FEN некорректна.
      */
      void set_from_fen(std::string_view fen);
 
      /**
       * @brief Безопасно пытается загрузить позицию из FEN без изменения текущего состояния при ошибке.
-      * @return true, если FEN валиден и позиция установлена, иначе false.
+      * @param fen Строка в формате FEN для проверки и загрузки.
+      * @return true, если FEN валиден и позиция установлена, иначе false (при false состояние откатывается к исходному).
       */
      [[nodiscard]] bool try_set_from_fen(std::string_view fen);
 
@@ -128,6 +135,7 @@ public:
 
     /**
     * @brief Возвращает текущий 64-битный Zobrist-хеш позиции.
+    * @return 64-битное значение Zobrist-хеша с учётом фигур, очереди хода, прав на рокировку и поля взятия на проходе.
     */
     std::uint64_t zobrist_key() const { return zobrist_key_; }
 
@@ -135,6 +143,7 @@ public:
     * @brief Проверяет, встречалась ли текущая позиция в партии 3 или более раз.
     * @details Оптимизировано с помощью счётчика halfmove_clock_, так как после взятия или хода пешки
     * более ранние позиции повториться не могут.
+    * @return true, если текущая позиция (включая очередь хода, права на рокировку и поле взятия на проходе) встретилась не менее трёх раз, иначе false.
     */
     bool is_threefold_repetition() const;
 

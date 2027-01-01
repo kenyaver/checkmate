@@ -1,3 +1,9 @@
+/**
+ * @file position.cpp
+ * @brief Реализация методов класса Position: парсинг FEN, применение ходов, пересчёт Zobrist-хеша и проверка троекратного повторения.
+ * @details Doxygen-документация публичных и приватных методов находится в файле position.hpp.
+ */
+
 #include "bitboard.hpp"
 #include "position.hpp"
 #include "types.hpp"

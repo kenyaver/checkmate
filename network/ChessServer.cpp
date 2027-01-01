@@ -1,3 +1,9 @@
+/**
+ * @file ChessServer.cpp
+ * @brief Реализация сервера ChessServer: лобби, подбор соперников (QUICK_MATCH), приватные комнаты (CREATE/JOIN) и приём сокетов.
+ * @details Doxygen-документация методов и полей класса находится в ChessServer.hpp.
+ */
+
 #include "ChessServer.hpp"
 
 #include "common.hpp"

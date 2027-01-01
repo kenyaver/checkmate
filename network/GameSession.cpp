@@ -1,3 +1,9 @@
+/**
+ * @file GameSession.cpp
+ * @brief Реализация игровой сессии GameSession: обработка команд протокола, ходы, часы, ничьи и завершение партии.
+ * @details Doxygen-документация методов и полей класса находится в GameSession.hpp.
+ */
+
 #include "GameSession.hpp"
 #include "common.hpp"
 #include <chrono>

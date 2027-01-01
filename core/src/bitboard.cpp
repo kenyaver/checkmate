@@ -1,3 +1,8 @@
+/**
+ * @file bitboard.cpp
+ * @brief Реализация функций визуализации битбордов (объявлены в bitboard.hpp).
+ */
+
 #include "bitboard.hpp"
 
 #include <sstream>

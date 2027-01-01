@@ -1,3 +1,9 @@
+/**
+ * @file ServerConfig.cpp
+ * @brief Реализация разбора конфигурации сервера (ServerConfig::from_env, ServerConfig::parse_time_control).
+ * @details Doxygen-документация методов ServerConfig находится в ServerConfig.hpp.
+ */
+
 #include "ServerConfig.hpp"
 
 #include <charconv>
@@ -8,6 +14,12 @@
 namespace checkmate::net {
 namespace {
 
+/**
+ * @brief Вспомогательная функция строгого разбора целого числа из строкового представления.
+ * @param sv Входная строка (должна целиком представлять целое число без пробелов и посторонних символов).
+ * @param out Переменная, в которую записывается результат при успешном разборе.
+ * @return true, если вся строка успешно преобразована в int без переполнения, иначе false.
+ */
 bool parse_int(std::string_view sv, int& out) {
     if (sv.empty()) {
         return false;

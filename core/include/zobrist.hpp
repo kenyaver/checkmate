@@ -16,6 +16,8 @@ namespace detail {
 
 /**
  * @brief Детерминированный генератор 64-битных псевдослучайных чисел (xorshift64) для этапа компиляции.
+ * @param seed Ссылка на текущее состояние (зерно) генератора, которое обновляется в ходе вызова.
+ * @return Следующее 64-битное псевдослучайное число последовательности.
  */
 constexpr std::uint64_t next_rand(std::uint64_t& seed) {
     seed ^= seed << 13;
@@ -24,13 +26,20 @@ constexpr std::uint64_t next_rand(std::uint64_t& seed) {
     return seed;
 }
 
+/**
+ * @brief Набор Zobrist-таблиц для всех компонентов шахматной позиции.
+ */
 struct ZobristTables {
-    std::array<std::array<std::array<std::uint64_t, 64>, 6>, 2> pieces{}; ///< [Color][PieceType][Square]
+    std::array<std::array<std::array<std::uint64_t, 64>, 6>, 2> pieces{}; ///< Ключи фигур в разрезе [Color][PieceType][Square].
     std::uint64_t side_to_move = 0;                                       ///< Ключ смены очереди хода (XOR при ходе чёрных)
     std::array<std::uint64_t, 16> castling{};                             ///< Ключи для всех 16 комбинаций прав на рокировку
     std::array<std::uint64_t, 8> ep_file{};                               ///< Ключи для вертикалей (0..7) взятия на проходе
 };
 
+/**
+ * @brief Инициализирует все Zobrist-таблицы псевдослучайными ключами на этапе компиляции.
+ * @return Заполненная структура ZobristTables.
+ */
 constexpr ZobristTables init_tables() {
     ZobristTables t{};
     std::uint64_t seed = 0x98F107ULL; // Фиксированное начальное зерно для воспроизводимости
@@ -56,6 +65,7 @@ constexpr ZobristTables init_tables() {
     return t;
 }
 
+/// @brief Глобальные предвычисленные Zobrist-таблицы с фиксированным зерном для воспроизводимости хешей.
 inline constexpr ZobristTables Tables = init_tables();
 
 } // namespace detail

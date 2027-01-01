@@ -1,9 +1,20 @@
+/**
+ * @file server_main.cpp
+ * @brief Точка входа серверного приложения: загрузка конфигурации, запуск ChessServer и обработка сигналов остановки.
+ */
+
 #include "ChessServer.hpp"
 #include "ServerConfig.hpp"
 #include <asio.hpp>
 #include <csignal>
 #include <iostream>
 
+/**
+ * @brief Точка входа сервера.
+ * @details Считывает ServerConfig::from_env(), создаёт asio::io_context и ChessServer, подписывается на сигналы
+ * SIGINT и SIGTERM для штатной остановки (закрытие сервера и остановка io_context), затем запускает цикл событий io.run().
+ * @return 0 при штатном завершении; 1 при ошибке конфигурации окружения или при перехвате исключения std::exception.
+ */
 int main() {
     std::cout << std::unitbuf;
 

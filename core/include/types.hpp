@@ -2,15 +2,20 @@
 
 #include <cstdint>
 
+/**
+ * @file types.hpp
+ * @brief Базовые типы шахматного движка: цвет, тип фигуры, клетка доски и структура хода.
+ */
+
 namespace checkmate {
 
 /**
  * @brief Цвет фигуры или стороны в шахматной партии.
  */
 enum class Color : std::uint8_t {
-    White = 0,
-    Black = 1,
-    None = 2
+    White = 0, ///< Белые фигуры / сторона белых.
+    Black = 1, ///< Чёрные фигуры / сторона чёрных.
+    None = 2   ///< Отсутствие цвета (например, для пустой клетки).
 };
 
 /**
@@ -26,17 +31,18 @@ constexpr Color operator~(Color c) {
  * @brief Тип шахматной фигуры.
  */
 enum class PieceType : std::uint8_t {
-    Pawn = 0,
-    Knight = 1,
-    Bishop = 2,
-    Rook = 3,
-    Queen = 4,
-    King = 5,
-    None = 6
+    Pawn = 0,   ///< Пешка.
+    Knight = 1, ///< Конь.
+    Bishop = 2, ///< Слон.
+    Rook = 3,   ///< Ладья.
+    Queen = 4,  ///< Ферзь.
+    King = 5,   ///< Король.
+    None = 6    ///< Отсутствие фигуры (пустая клетка или ход без превращения).
 };
 
 /**
  * @brief Индексы клеток шахматной доски (порядок LERF: A1 = 0, H8 = 63).
+ * @details Значения перечислены построчно по горизонталям: сначала A1..H1 (0..7), затем A2..H2 (8..15) и так далее до A8..H8 (56..63).
  */
 enum Square : std::uint8_t {
     A1, B1, C1, D1, E1, F1, G1, H1,
@@ -47,19 +53,20 @@ enum Square : std::uint8_t {
     A6, B6, C6, D6, E6, F6, G6, H6,
     A7, B7, C7, D7, E7, F7, G7, H7,
     A8, B8, C8, D8, E8, F8, G8, H8,
-    NoSquare = 64
+    NoSquare = 64 ///< Специальное значение «нет клетки» (используется для поля взятия на проходе и неинициализированных ходов).
 };
 
 /**
  * @brief Представление шахматного хода.
  */
 struct Move {
-    Square from = NoSquare;
-    Square to = NoSquare;
+    Square from = NoSquare;                  ///< Клетка, с которой перемещается фигура.
+    Square to = NoSquare;                    ///< Целевая клетка хода.
     PieceType promotion = PieceType::None;   ///< Тип фигуры при превращении пешки (PieceType::None, если без превращения).
     bool is_en_passant = false;              ///< Флаг взятия на проходе.
     bool is_castling = false;                ///< Флаг рокировки.
 
+    /// @brief Сравнивает два хода по всем полям (клетки, превращение, специальные флаги).
     bool operator==(const Move&) const = default;
 };
 

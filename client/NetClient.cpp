@@ -1,3 +1,9 @@
+/**
+ * @file NetClient.cpp
+ * @brief Реализация сетевого клиента NetClient (подключение, отправка строк, фоновое чтение и очередь сообщений).
+ * @details Doxygen-документация методов и полей класса находится в NetClient.hpp.
+ */
+
 #include "NetClient.hpp"
 #include <istream>
 

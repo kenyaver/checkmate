@@ -15,20 +15,41 @@
 
 using asio::ip::tcp;
 
+/**
+ * @file server_test.cpp
+ * @brief Интеграционные GoogleTest-тесты сетевого сервера (лобби, партии, приватные комнаты, ничьи, часы) и конфигурации ServerConfig.
+ */
+
 namespace {
 
+/**
+ * @brief Синхронный TCP-клиент для тестирования серверного протокола поверх localhost.
+ */
 class TestClient {
 public:
+    /**
+     * @brief Создаёт клиентский сокет и синхронно подключается к серверу на 127.0.0.1 указанного порта.
+     * @param io Ссылка на io_context клиентского сокета.
+     * @param port Порт, на котором слушает тестируемый сервер.
+     */
     TestClient(asio::io_context& io, unsigned short port) : socket_(io) {
         socket_.connect(tcp::endpoint(asio::ip::make_address("127.0.0.1"), port));
     }
 
+    /**
+     * @brief Синхронно отправляет строку на сервер, добавляя символ новой строки '\n'.
+     * @param msg Текст команды без символа перевода строки.
+     */
     void send(std::string_view msg) {
         std::string data(msg);
         data.push_back('\n');
         asio::write(socket_, asio::buffer(data));
     }
 
+    /**
+     * @brief Синхронно читает из сокета одну строку до символа '\n' (убирает завершающий '\r').
+     * @return Принятая строка без символов перевода строки.
+     */
     std::string recv() {
         asio::read_until(socket_, buf_, '\n');
         std::istream is(&buf_);
@@ -40,6 +61,10 @@ public:
         return line;
     }
 
+    /**
+     * @brief Читает очередное сообщение и проверяет, что это сообщение "CLOCK <white_ms> <black_ms>".
+     * @return Пару значений {время белых, время чёрных} в миллисекундах.
+     */
     std::pair<long long, long long> recv_clock() {
         const std::string line = recv();
         EXPECT_EQ(line.rfind("CLOCK ", 0), std::size_t{0}) << "Ожидалось сообщение CLOCK, получено: " << line;
@@ -50,6 +75,9 @@ public:
         return {w_ms, b_ms};
     }
 
+    /**
+     * @brief Закрывает клиентский сокет (shutdown + close), игнорируя ошибки закрытия.
+     */
     void close() {
         asio::error_code ec;
         [[maybe_unused]] const auto s_ec = socket_.shutdown(tcp::socket::shutdown_both, ec);
@@ -57,10 +85,18 @@ public:
     }
 
 private:
-    tcp::socket socket_;
-    asio::streambuf buf_;
+    tcp::socket socket_;    ///< Клиентский TCP-сокет.
+    asio::streambuf buf_;   ///< Буфер для накопления читаемых строк.
 };
 
+/**
+ * @brief Проверяет стартовую последовательность сообщений сервера сразу у двух подключённых клиентов.
+ * @details Ожидает у белых "WELCOME white", у чёрных "WELCOME black", затем TIME_CONTROL, POSITION и START у обоих.
+ * @param white Клиент, играющий белыми.
+ * @param black Клиент, играющий чёрными.
+ * @param expected_tc Ожидаемая строка TIME_CONTROL (по умолчанию "TIME_CONTROL 300000 0").
+ * @param expected_fen Ожидаемая строка начального FEN (по умолчанию Position::startFEN).
+ */
 void expect_game_start(TestClient& white,
                        TestClient& black,
                        std::string_view expected_tc = "TIME_CONTROL 300000 0",
@@ -75,14 +111,23 @@ void expect_game_start(TestClient& white,
     EXPECT_EQ(black.recv(), "START");
 }
 
+/**
+ * @brief Тестовая fixture GoogleTest: поднимает отдельный ChessServer на свободном порту (0) в отдельном потоке перед каждым тестом.
+ */
 class ServerTest : public ::testing::Test {
 protected:
+    /**
+     * @brief Запускает сервер на случайном свободном порту и поток с server_io_.run() перед каждым тестом.
+     */
     void SetUp() override {
         server_ = std::make_unique<checkmate::net::ChessServer>(server_io_, 0);
         port_ = server_->port();
         server_thread_ = std::thread([this]() { server_io_.run(); });
     }
 
+    /**
+     * @brief Останавливает сервер и io_context, дожидается завершения серверного потока после каждого теста.
+     */
     void TearDown() override {
         server_->stop();
         server_io_.stop();
@@ -91,12 +136,13 @@ protected:
         }
     }
 
-    asio::io_context server_io_;
-    std::unique_ptr<checkmate::net::ChessServer> server_;
-    unsigned short port_ = 0;
-    std::thread server_thread_;
+    asio::io_context server_io_;                     ///< Контекст ввода-вывода сервера.
+    std::unique_ptr<checkmate::net::ChessServer> server_; ///< Экземпляр тестируемого сервера.
+    unsigned short port_ = 0;                        ///< Фактический порт, выбранный ОС для сервера.
+    std::thread server_thread_;                      ///< Поток, в котором крутится server_io_.run().
 };
 
+/// @brief Проверяет QUICK_MATCH, ответ на PING (PONG) и то, что отключение первого ожидающего игрока очищает очередь лобби.
 TEST_F(ServerTest, LobbyPingAndDisconnectBeforeMatch) {
     asio::io_context client_io;
 
@@ -123,6 +169,7 @@ TEST_F(ServerTest, LobbyPingAndDisconnectBeforeMatch) {
     expect_game_start(next_first, second);
 }
 
+/// @brief Проверяет валидацию ходов (NOT_YOUR_TURN, INVALID для неверной команды и нелегального хода) и завершение партии детским матом.
 TEST_F(ServerTest, ValidationAndFoolsMate) {
     asio::io_context client_io;
     TestClient white(client_io, port_);
@@ -161,6 +208,7 @@ TEST_F(ServerTest, ValidationAndFoolsMate) {
     EXPECT_EQ(black.recv(), "GAME_OVER checkmate_white");
 }
 
+/// @brief Проверяет завершение партии по команде RESIGN и при разрыве соединения соперником во время партии.
 TEST_F(ServerTest, ResignAndMidGameDisconnect) {
     asio::io_context client_io;
 
@@ -194,6 +242,7 @@ TEST_F(ServerTest, ResignAndMidGameDisconnect) {
     }
 }
 
+/// @brief Проверяет создание приватной комнаты (CREATE) с невалидным и валидным кастомным FEN, вход по коду (JOIN), защиту от повторного входа и мат в 1 ход.
 TEST_F(ServerTest, PrivateRoomsAndCustomFen) {
     asio::io_context client_io;
 
@@ -241,6 +290,7 @@ TEST_F(ServerTest, PrivateRoomsAndCustomFen) {
     EXPECT_EQ(guest.recv(), "GAME_OVER checkmate_black");
 }
 
+/// @brief Проверяет жизненный цикл предложения ничьей: DRAW_ACCEPT без оффера, DRAW_OFFER / DRAW_DECLINE, сброс оффера ходом и принятие ничьей.
 TEST_F(ServerTest, DrawOfferAcceptDeclineAndResetOnMove) {
     asio::io_context client_io;
 
@@ -285,6 +335,7 @@ TEST_F(ServerTest, DrawOfferAcceptDeclineAndResetOnMove) {
     EXPECT_EQ(black.recv(), "GAME_OVER draw_agreement");
 }
 
+/// @brief Проверяет работу шахматных часов: начисление инкремента за сделанный ход и поражение по времени (timeout_black / timeout_white).
 TEST(ChessClockTest, TimeoutAndIncrement) {
     asio::io_context io;
     checkmate::net::TimeControl tc{
@@ -346,6 +397,7 @@ if (server_thread.joinable()) {
 server_thread.join();
 }
 }
+/// @brief Проверяет парсинг строк контроля времени ("3+2", "10", невалидные значения) и чтение конфигурации из переменных окружения CHESS_PORT и CHESS_TIME.
 TEST(ServerConfigTest, ParseTimeControlAndEnv) {
 using checkmate::net::ServerConfig;
 const auto blitz = ServerConfig::parse_time_control("3+2");

@@ -1,9 +1,23 @@
+/**
+ * @file movegen.cpp
+ * @brief Реализация генерации атак и ходов, проверки шаха, определения статуса партии и UCI-преобразований.
+ * @details Doxygen-документация публичных функций находится в movegen.hpp; здесь документируются вспомогательные функции внутренней линковки.
+ */
+
 #include "movegen.hpp"
 
 namespace checkmate {
 
 namespace {
-// Вспомогательная функция для пускания луча скользящей фигуры
+
+/**
+ * @brief Вспомогательная функция для пускания лучей скользящей фигуры по четырём направлениям.
+ * @param sq Исходная клетка скользящей фигуры.
+ * @param occupied Битборд всех занятых клеток на доске (блокирует дальнейший ход луча, но клетка с фигурой включается в атаку).
+ * @param dr Массив из 4 смещений по горизонтали (номеру ряда) для каждого направления.
+ * @param df Массив из 4 смещений по вертикали (номеру файла) для каждого направления.
+ * @return Битборд всех атакуемых клеток с учётом блокирующих фигур и границ доски.
+ */
 Bitboard sliding_attacks(Square sq, Bitboard occupied, const int (&dr)[4], const int (&df)[4]) {
     Bitboard attacks = 0;
     const int start_rank = sq / 8;
@@ -26,10 +40,19 @@ Bitboard sliding_attacks(Square sq, Bitboard occupied, const int (&dr)[4], const
     return attacks;
 }
 
-// Маски белых и чёрных полей доски (для проверки однопольных слонов)
+/// @brief Маска светлых (белых) полей доски (используется для проверки однопольных слонов).
 constexpr Bitboard LightSquaresBB = 0x55AA55AA55AA55AAULL;
+/// @brief Маска тёмных (чёрных) полей доски (дополнение LightSquaresBB).
 constexpr Bitboard DarkSquaresBB  = ~LightSquaresBB;
 
+/**
+ * @brief Проверяет, достаточно ли материала на доске хотя бы у одной из сторон для возможного мата.
+ * @details Ничья по недостатку материала фиксируется для случаев: K vs K, K+N vs K, K+B vs K,
+ * а также K+B vs K+B при слонах, стоящих на полях одного цвета.
+ * @note Наличие на доске хотя бы одной пешки, ладьи или ферзя сразу означает достаточный материал.
+ * @param pos Текущая игровая позиция.
+ * @return true, если на доске недостаточно материала для мата, иначе false.
+ */
 bool is_insufficient_material(const Position& pos) {
     // Если есть хотя бы одна пешка, ладья или ферзь — мат возможен
     if (pos.pieces(Color::White, PieceType::Pawn)   | pos.pieces(Color::Black, PieceType::Pawn) |
@@ -125,6 +148,12 @@ bool is_king_in_check(const Position& pos, Color side) {
 
 namespace {
 
+    /**
+     * @brief Добавляет все четыре варианта превращения пешки (ферзь, ладья, слон, конь) для хода from -> to.
+     * @param moves Вектор, в который дописываются сгенерированные ходы.
+     * @param from Исходная клетка пешки.
+     * @param to Крайняя горизонталь, на которую превращается пешка.
+     */
     void add_promotions(std::vector<Move>& moves, Square from, Square to) {
         moves.push_back(Move{from, to, PieceType::Queen,  false, false});
         moves.push_back(Move{from, to, PieceType::Rook,   false, false});
@@ -132,6 +161,12 @@ namespace {
         moves.push_back(Move{from, to, PieceType::Knight, false, false});
     }
 
+    /**
+     * @brief Генерирует псевдолегальные ходы всех пешек активной стороны.
+     * @details Учитываются ход на одну и две клетки вперёд, взятия по диагонали, превращения и взятие на проходе.
+     * @param pos Текущая игровая позиция.
+     * @param moves Вектор, в который дописываются ходы пешек.
+     */
     void generate_pawn_moves(const Position& pos, std::vector<Move>& moves) {
         const Color us = pos.side_to_move();
         const Color them = ~us;
@@ -187,7 +222,12 @@ namespace {
         }
     }
 
-    // Генерация ходов для остальных фигур
+    /**
+     * @brief Генерация псевдолегальных ходов (не пешек и не рокировки) для всех фигур заданного типа активной стороны.
+     * @param pos Текущая игровая позиция.
+     * @param pt Тип фигуры (конь, слон, ладья, ферзь или король).
+     * @param moves Вектор, в который дописываются сгенерированные ходы.
+     */
     void generate_piece_moves(const Position& pos, PieceType pt, std::vector<Move>& moves) {
         const Color us = pos.side_to_move();
         const Bitboard our_pieces = pos.pieces(us);
@@ -217,6 +257,13 @@ namespace {
     }
 
 
+    /**
+     * @brief Генерирует псевдолегальные рокировки (короткую и длинную) для активной стороны.
+     * @details Проверяет права на рокировку, отсутствие фигур на проходимых клетках и то, что король
+     * не находится под шахом и не проходит через битые поля.
+     * @param pos Текущая игровая позиция.
+     * @param moves Вектор, в который дописываются ходы рокировки (с флагом is_castling = true).
+     */
     void generate_castling_moves(const Position& pos, std::vector<Move>& moves) {
         const Color us = pos.side_to_move();
         const Color them = ~us;

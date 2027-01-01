@@ -1,3 +1,8 @@
+/**
+ * @file draws_test.cpp
+ * @brief Тесты правил ничьей: недостаток материала, троекратное повторение позиции (Zobrist) и правило 50 ходов.
+ */
+
 #include "movegen.hpp"
 #include "position.hpp"
 
@@ -6,8 +11,13 @@
 
 namespace {
 
-int failed_tests = 0;
+int failed_tests = 0; ///< Счётчик проваленных проверок (определяет код возврата main).
 
+/**
+ * @brief Проверяет условие теста и выводит в stdout результат [PASS] или [FAIL].
+ * @param condition Проверяемое булево условие.
+ * @param test_name Человекочитаемое название проверки для вывода в лог.
+ */
 void check(bool condition, std::string_view test_name) {
     if (condition) {
         std::cout << "[PASS] " << test_name << "\n";
@@ -17,6 +27,10 @@ void check(bool condition, std::string_view test_name) {
     }
 }
 
+/**
+ * @brief Проверяет определение ничьей из-за недостатка материала (K vs K, K+N vs K, K+B vs K, однопольные слоны)
+ * и продолжение игры при разнопольных слонах, двух конях и наличии пешки.
+ */
 void test_insufficient_material() {
     using namespace checkmate;
     Position pos;
@@ -50,6 +64,11 @@ void test_insufficient_material() {
     check(get_game_status(pos) == GameStatus::InProgress, "Sufficient: K+P vs K");
 }
 
+/**
+ * @brief Проверяет правило троекратного повторения и корректность Zobrist-хеша:
+ * повторение позиции при возврате коней, отсутствие повторения при потере прав на рокировку
+ * и срабатывание ничьей только на третьем появлении позиции с одинаковыми правами.
+ */
 void test_threefold_repetition() {
     using namespace checkmate;
     Position pos;
@@ -104,6 +123,10 @@ void test_threefold_repetition() {
     check(get_game_status(pos) == GameStatus::DrawThreefoldRepetition, "Repetition: 3rd occurrence without castling triggers Draw");
 }
 
+/**
+ * @brief Проверяет правило 50 ходов (100 полуходов без взятий и ходов пешек):
+ * достижение 100 полуходов, сброс счётчика ходом пешки и приоритет мата над ничьёй на 100-м полуходе.
+ */
 void test_50_move_rule() {
     using namespace checkmate;
     Position pos;
@@ -126,6 +149,10 @@ void test_50_move_rule() {
 
 } // namespace
 
+/**
+ * @brief Запускает все группы тестов правил ничьей и выводит итоговый результат.
+ * @return 0, если все проверки пройдены (failed_tests == 0), иначе 1.
+ */
 int main() {
     test_insufficient_material();
     test_threefold_repetition();

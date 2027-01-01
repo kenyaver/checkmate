@@ -6,8 +6,17 @@
 #include <vector>
 #include <optional>
 
+/**
+ * @file movegen.hpp
+ * @brief Генерация атак и шахматных ходов (псевдолегальных и легальных), проверка шаха, статус партии и UCI-нотация.
+ */
+
 namespace checkmate {
 
+    /**
+     * @namespace checkmate::detail
+     * @brief Внутренние предвычисленные таблицы атак, вычисляемые на этапе компиляции.
+     */
     namespace detail {
 
         /**
@@ -168,12 +177,16 @@ GameStatus get_game_status(const Position& pos);
 
 /**
  * @brief Преобразует ход в стандартную строковую UCI-нотацию (например, "e2e4", "e7e8q").
+ * @param m Ход для преобразования.
+ * @return Строка вида «откуда-куда» с суффиксом превращения (q/r/b/n) либо "0000", если клетки хода равны NoSquare.
  */
  std::string move_to_uci(Move m);
 
  /**
   * @brief Находит легальный ход в текущей позиции по строке UCI-нотации.
-  * @return Объект Move, если ход корректен и легален, иначе std::nullopt.
+  * @param pos Текущая игровая позиция.
+  * @param uci_str Строка хода в UCI-формате (например, "e2e4" или "e7e8q"), длиной не менее 4 символов.
+  * @return Объект Move, если строка корректна и соответствующий ход легален в позиции @p pos, иначе std::nullopt.
   */
  std::optional<Move> uci_to_move(const Position& pos, std::string_view uci_str);
 

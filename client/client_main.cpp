@@ -1,3 +1,8 @@
+/**
+ * @file client_main.cpp
+ * @brief Точка входа графического клиента Checkmate (raylib): подключение к серверу, отрисовка доски, часов и статуса партии.
+ */
+
 #include "NetClient.hpp"
 #include "movegen.hpp"
 #include "position.hpp"
@@ -10,12 +15,17 @@
 
 namespace {
 
-constexpr int kBoardSize = 640;
-constexpr int kSquareSize = kBoardSize / 8;
-constexpr int kPanelWidth = 280;
-constexpr int kScreenWidth = kBoardSize + kPanelWidth;
-constexpr int kScreenHeight = kBoardSize;
+constexpr int kBoardSize = 640;                      ///< Размер стороны графической шахматной доски в пикселях.
+constexpr int kSquareSize = kBoardSize / 8;          ///< Размер стороны одной клетки доски в пикселях.
+constexpr int kPanelWidth = 280;                     ///< Ширина боковой информационной панели в пикселях.
+constexpr int kScreenWidth = kBoardSize + kPanelWidth; ///< Полная ширина окна приложения в пикселях.
+constexpr int kScreenHeight = kBoardSize;            ///< Высота окна приложения в пикселях (равна высоте доски).
 
+/**
+ * @brief Возвращает английскую букву обозначения фигуры для отрисовки на клетке.
+ * @param pt Тип шахматной фигуры.
+ * @return Символ 'P', 'N', 'B', 'R', 'Q' или 'K'; пробел (' ') для PieceType::None и прочих значений.
+ */
 char piece_to_char(checkmate::PieceType pt) {
     switch (pt) {
         case checkmate::PieceType::Pawn:   return 'P';
@@ -28,6 +38,11 @@ char piece_to_char(checkmate::PieceType pt) {
     }
 }
 
+/**
+ * @brief Форматирует остаток времени на часах в строку вида "MM:SS".
+ * @param ms Время в миллисекундах (отрицательные значения приводятся к 0, отображаются целые минуты и секунды).
+ * @return Строка времени с ведущими нулями, например "05:00" или "00:09".
+ */
 std::string format_time(long long ms) {
     if (ms < 0) ms = 0;
     long long total_sec = ms / 1000;
@@ -40,6 +55,15 @@ std::string format_time(long long ms) {
 
 } // namespace
 
+/**
+ * @brief Точка входа GUI-клиента.
+ * @param argc Количество аргументов командной строки (включая имя исполняемого файла).
+ * @param argv Аргументы командной строки: argv[1] — адрес сервера (по умолчанию "127.0.0.1"), argv[2] — порт (по умолчанию "5555").
+ * @details Подключается к серверу через NetClient, открывает окно raylib и в цикле (60 FPS) разбирает серверные сообщения
+ * (WELCOME, POSITION, START, MOVE, CLOCK, GAME_OVER, OPPONENT_DISCONNECTED, DISCONNECTED), обновляет позицию и часы
+ * и отрисовывает доску (с учётом цвета игрока) и боковую панель.
+ * @return 0 при закрытии окна пользователем; 1, если не удалось подключиться к серверу.
+ */
 int main(int argc, char* argv[]) {
     std::string host = (argc > 1) ? argv[1] : "127.0.0.1";
     std::string port = (argc > 2) ? argv[2] : "5555";

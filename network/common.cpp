@@ -1,3 +1,9 @@
+/**
+ * @file common.cpp
+ * @brief Реализация общих сетевых утилит (close_socket, status_to_string).
+ * @details Doxygen-документация функций находится в common.hpp.
+ */
+
 #include "common.hpp"
 #include "movegen.hpp"
 
