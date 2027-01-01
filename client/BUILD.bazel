@@ -2,7 +2,11 @@ load("@rules_cc//cc:defs.bzl", "cc_binary")
 
 cc_binary(
     name = "client",
-    srcs = ["client_main.cpp"],
+    srcs = [
+        "NetClient.cpp",
+        "NetClient.hpp",
+        "client_main.cpp",
+    ],
     deps = [
         "//core",
         "//network:common",

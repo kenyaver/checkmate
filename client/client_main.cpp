@@ -1,106 +1,153 @@
-#include "common.hpp"
+#include "NetClient.hpp"
+#include "movegen.hpp"
+#include "position.hpp"
 
-#include <asio.hpp>
-#include <atomic>
-#include <iostream>
-#include <string>
-#include <thread>
 #include <raylib.h>
+#include <iostream>
+#include <optional>
+#include <sstream>
+#include <string>
 
+namespace {
 
-using asio::ip::tcp;
+constexpr int kBoardSize = 640;
+constexpr int kSquareSize = kBoardSize / 8;
+constexpr int kPanelWidth = 280;
+constexpr int kScreenWidth = kBoardSize + kPanelWidth;
+constexpr int kScreenHeight = kBoardSize;
 
-class SimpleClient {
-public:
-    SimpleClient(asio::io_context& io_context)
-        : io_context_(io_context), socket_(io_context) {}
+char piece_to_char(checkmate::PieceType pt) {
+    switch (pt) {
+        case checkmate::PieceType::Pawn:   return 'P';
+        case checkmate::PieceType::Knight: return 'N';
+        case checkmate::PieceType::Bishop: return 'B';
+        case checkmate::PieceType::Rook:   return 'R';
+        case checkmate::PieceType::Queen:  return 'Q';
+        case checkmate::PieceType::King:   return 'K';
+        default:                           return ' ';
+    }
+}
 
-    void connect(const std::string& host, const std::string& port) {
-        tcp::resolver resolver(io_context_);
-        auto endpoints = resolver.resolve(host, port);
-        asio::connect(socket_, endpoints);
-        std::cout << "Подключено к " << host << ":" << port << ". Ожидаем соперника...\n";
+std::string format_time(long long ms) {
+    if (ms < 0) ms = 0;
+    long long total_sec = ms / 1000;
+    long long mins = total_sec / 60;
+    long long secs = total_sec % 60;
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%02lld:%02lld", mins, secs);
+    return buf;
+}
 
-        // Запускаем асинхронное чтение сообщений от сервера
-        do_read();
+} // namespace
+
+int main(int argc, char* argv[]) {
+    std::string host = (argc > 1) ? argv[1] : "127.0.0.1";
+    std::string port = (argc > 2) ? argv[2] : "5555";
+
+    checkmate::client::NetClient net;
+    try {
+        net.connect(host, port);
+    } catch (const std::exception& e) {
+        std::cerr << "Не удалось подключиться к серверу: " << e.what() << "\n";
+        return 1;
     }
 
-    void send_line(const std::string& line) {
-        // Передаем отправку в поток io_context через post, чтобы избежать гонки потоков
-        asio::post(io_context_, [this, msg = line + "\n"]() {
-            if (!socket_.is_open()) {
-                return;
-            }
-            asio::error_code ec;
-            asio::write(socket_, asio::buffer(msg), ec);
-            if (ec) {
-                std::cerr << "\n[Ошибка отправки]: " << ec.message() << "\n";
-            }
-        });
-    }
+    checkmate::Position pos;
+    checkmate::Color my_color = checkmate::Color::White;
+    bool flipped = false;
+    bool game_started = false;
+    std::string status_text = "Waiting for opponent...";
+    long long white_time_ms = 300000;
+    long long black_time_ms = 300000;
 
-    void close() {
-        asio::post(io_context_, [this]() {
-            checkmate::net::close_socket(socket_);
-        });
-    }
-
-    bool is_connected() const { return connected_; }
-
-private:
-    void do_read() {
-        asio::async_read_until(
-            socket_,
-            read_buf_,
-            '\n',
-            [this](const asio::error_code& ec, std::size_t) {
-                if (ec) {
-                    std::cout << "\n[Соединение с сервером закрыто]\n";
-                    connected_ = false;
-                    return;
-                }
-
-                std::istream is(&read_buf_);
-                std::string line;
-                std::getline(is, line);
-                if (!line.empty() && line.back() == '\r') {
-                    line.pop_back();
-                }
-
-                std::cout << "\n<Сервер>: " << line << "\n> " << std::flush;
-
-                if (line.rfind("GAME_OVER", 0) == 0 || line == "OPPONENT_DISCONNECTED") {
-                    connected_ = false;
-                    checkmate::net::close_socket(socket_);
-                    return;
-                }
-
-                // Продолжаем слушать следующее сообщение
-                do_read();
-            });
-    }
-
-    asio::io_context& io_context_;
-    tcp::socket socket_;
-    asio::streambuf read_buf_;
-    std::atomic<bool> connected_{true};
-};
-
-
-int main() {
-    const int screenWidth = 900;
-    const int screenHeight = 700;
-
-    InitWindow(screenWidth, screenHeight, "Checkmate");
+    InitWindow(kScreenWidth, kScreenHeight, "Checkmate");
     SetTargetFPS(60);
 
     while (!WindowShouldClose()) {
+        while (auto msg_opt = net.poll_message()) {
+            const std::string& msg = *msg_opt;
+            if (msg == "WELCOME white") {
+                my_color = checkmate::Color::White;
+                flipped = false;
+            } else if (msg == "WELCOME black") {
+                my_color = checkmate::Color::Black;
+                flipped = true;
+            } else if (msg.rfind("POSITION ", 0) == 0) {
+                pos.set_from_fen(msg.substr(9));
+            } else if (msg == "START") {
+                game_started = true;
+                status_text = (pos.side_to_move() == my_color) ? "Your turn" : "Opponent's turn";
+            } else if (msg.rfind("MOVE ", 0) == 0) {
+                auto mv = checkmate::uci_to_move(pos, msg.substr(5));
+                if (mv.has_value()) {
+                    pos.make_move(*mv);
+                    status_text = (pos.side_to_move() == my_color) ? "Your turn" : "Opponent's turn";
+                }
+            } else if (msg.rfind("CLOCK ", 0) == 0) {
+                std::istringstream iss(msg.substr(6));
+                iss >> white_time_ms >> black_time_ms;
+            } else if (msg.rfind("GAME_OVER ", 0) == 0) {
+                game_started = false;
+                status_text = "Game over: " + msg.substr(10);
+            } else if (msg == "OPPONENT_DISCONNECTED" || msg == "DISCONNECTED") {
+                game_started = false;
+                status_text = msg;
+            }
+        }
+
         BeginDrawing();
-        ClearBackground(Color{30, 30, 35, 255});
-        DrawText("Checkmate GUI (raylib) работает!", 240, 330, 24, RAYWHITE);
+        ClearBackground(Color{32, 34, 37, 255});
+
+        for (int rank = 0; rank < 8; ++rank) {
+            for (int file = 0; file < 8; ++file) {
+                int draw_col = flipped ? (7 - file) : file;
+                int draw_row = flipped ? rank : (7 - rank);
+
+                int x = draw_col * kSquareSize;
+                int y = draw_row * kSquareSize;
+
+                bool is_light = ((rank + file) % 2) != 0;
+                Color sq_color = is_light ? Color{238, 238, 210, 255} : Color{118, 150, 86, 255};
+                DrawRectangle(x, y, kSquareSize, kSquareSize, sq_color);
+
+                auto sq = static_cast<checkmate::Square>(rank * 8 + file);
+                auto pt = pos.piece_on(sq);
+                auto col = pos.color_on(sq);
+
+                if (pt != checkmate::PieceType::None) {
+                    int cx = x + kSquareSize / 2;
+                    int cy = y + kSquareSize / 2;
+                    float radius = kSquareSize * 0.38f;
+
+                    Color fill = (col == checkmate::Color::White) ? Color{248, 248, 248, 255} : Color{35, 35, 40, 255};
+                    Color border = (col == checkmate::Color::White) ? Color{40, 40, 40, 255} : Color{220, 220, 220, 255};
+                    Color text_col = (col == checkmate::Color::White) ? Color{20, 20, 20, 255} : Color{245, 245, 245, 255};
+
+                    DrawCircle(cx, cy, radius, fill);
+                    DrawCircleLines(cx, cy, radius, border);
+
+                    char letter[2] = {piece_to_char(pt), '\0'};
+                    int font_size = 28;
+                    int text_w = MeasureText(letter, font_size);
+                    DrawText(letter, cx - text_w / 2, cy - font_size / 2, font_size, text_col);
+                }
+            }
+        }
+
+        int px = kBoardSize + 20;
+        DrawText("CHECKMATE", px, 24, 26, RAYWHITE);
+        DrawText(flipped ? "You play: BLACK" : "You play: WHITE", px, 70, 18, LIGHTGRAY);
+
+        DrawText(("Black: " + format_time(black_time_ms)).c_str(), px, 130, 22, RAYWHITE);
+        DrawText(("White: " + format_time(white_time_ms)).c_str(), px, 170, 22, RAYWHITE);
+
+        DrawText("Status:", px, 230, 18, GRAY);
+        DrawText(status_text.c_str(), px, 255, 18, YELLOW);
+
         EndDrawing();
     }
 
     CloseWindow();
+    net.disconnect();
     return 0;
 }

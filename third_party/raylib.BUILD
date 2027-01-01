@@ -18,13 +18,16 @@ cc_library(
             "-std=c99",
             "-ObjC",
             "-D_GLFW_COCOA",
+            "-DGRAPHICS_API_OPENGL_33",
         ],
         "@platforms//os:windows": [
             "-D_GLFW_WIN32",
+            "-DGRAPHICS_API_OPENGL_33",
         ],
         "//conditions:default": [
             "-std=c99",
             "-D_GLFW_X11",
+            "-DGRAPHICS_API_OPENGL_21",
         ],
     }),
     includes = [
